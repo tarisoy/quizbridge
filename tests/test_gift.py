@@ -101,6 +101,25 @@ def test_ids_tags_and_extra_matches_are_written_the_way_moodle_reads_them():
         write_gift(bank)
 
 
+def test_short_answer_feedback_arrows_do_not_turn_the_question_into_matching():
+    bank = {"schema_version": "0.1", "title": "t", "questions": [{
+        "id": "route", "type": "short_answer", "stem": "Where does the route end?", "answers": ["B"],
+        "metadata": {"answer_feedback": {"B": "A -> B ends at B."},
+                     "wrong_answers": [{"answer": "A", "feedback": "Follow A -> B."}]}}]}
+    assert validate_bank(bank) == []
+    gift = write_gift(bank)
+    assert read_gift(gift) == bank
+    assert "->" not in next(line for line in gift.splitlines() if line.startswith("::"))
+
+
+def test_short_answer_wrong_answer_with_arrow_is_ambiguous():
+    bank = {"schema_version": "0.1", "title": "t", "questions": [{
+        "id": "route", "type": "short_answer", "stem": "Where does the route end?", "answers": ["B"],
+        "metadata": {"wrong_answers": [{"answer": "A -> B", "feedback": "Name only the destination."}]}}]}
+    with pytest.raises(GiftError, match="matching"):
+        write_gift(bank)
+
+
 def test_skip_unsupported_collects_messages():
     skipped = []
     bank = read_gift("Just a description.\n\nQ {T}", skipped=skipped)

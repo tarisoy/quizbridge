@@ -1,8 +1,10 @@
 """Moodle GIFT format reader and writer.
 
 Question types, weights, escapes and text formats are read the way Moodle's own
-importer (question/format/gift/format.php) reads them. Fields GIFT cannot express
-(points, case sensitivity, ...) are kept in a `// @quizbridge {...}` comment line,
+importer (question/format/gift/format.php) reads them. Moodle 5.1 checks for
+matching arrows before separating per-answer feedback (source review only).
+Fields GIFT cannot express (points, case sensitivity, ...) are kept in a
+`// @quizbridge {...}` comment line,
 which Moodle ignores, so quizbridge -> GIFT -> quizbridge round-trips without loss.
 Ids and tags are also written as `// [id:...] [tag:...]`, which Moodle imports.
 """
@@ -222,13 +224,17 @@ def _answers(q):
         return ("TRUE" if q["answer"] else "FALSE") + tail
     if t == "short_answer":
         partial = partial_credit(q)
-        if any("->" in a for a in [*q["answers"], *partial]):
-            raise GiftError(f"question {q['id']!r}: GIFT reads short answers containing '->' as matching pairs")
         notes, wrong = answer_notes(q)
         rows = [("%100%" if WEIGHT.match(a) else "", a, notes.get(a)) for a in q["answers"]]
         rows += [(f"%{_weight(w)}%", a, notes.get(a)) for a, w in partial.items()]
         rows += [("%0%", w["answer"], w["feedback"]) for w in wrong]
-        return " ".join(f"={weight}{_esc_formatted(a)}" + (f"#{_esc_formatted(fb)}" if fb else "") for weight, a, fb in rows)
+        if any("->" in a for _, a, _ in rows):
+            raise GiftError(f"question {q['id']!r}: GIFT reads short answers containing '->' as matching pairs")
+        # Moodle checks the whole answer block for matching arrows, including feedback.
+        return " ".join(
+            f"={weight}{_esc_formatted(a)}" + (f"#{_esc_formatted(fb).replace('->', '-&gt;')}" if fb else "")
+            for weight, a, fb in rows
+        )
     if t == "numerical":
         tol = q.get("tolerance", 0)
         # Moodle takes a bare 0 for "no answer"

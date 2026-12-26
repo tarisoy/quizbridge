@@ -11,7 +11,7 @@ Ids and tags are also written as `// [id:...] [tag:...]`, which Moodle imports.
 import json
 import re
 
-from quizbridge.markup import from_moodle
+from quizbridge.markup import from_moodle, render
 
 SPECIAL = "~=#{}:"
 META = "// @quizbridge "
@@ -201,6 +201,17 @@ def write_gift(bank):
     return "\n".join(lines)
 
 
+def _short_feedback(text, qid):
+    if "->" not in text:
+        return _esc_formatted(text)
+    # GIFT detects matching before it parses feedback. Render first so that
+    # Markdown code spans don't display an escaped arrow literally.
+    html = render(text)
+    if "->" in html:
+        raise GiftError(f"question {qid!r}: GIFT cannot distinguish this feedback from matching pairs")
+    return "[html]" + _esc(html)
+
+
 def _answers(q):
     t = q["type"]
     if t in ("single_choice", "multiple_choice"):
@@ -230,9 +241,8 @@ def _answers(q):
         rows += [("%0%", w["answer"], w["feedback"]) for w in wrong]
         if any("->" in a for _, a, _ in rows):
             raise GiftError(f"question {q['id']!r}: GIFT reads short answers containing '->' as matching pairs")
-        # Moodle checks the whole answer block for matching arrows, including feedback.
         return " ".join(
-            f"={weight}{_esc_formatted(a)}" + (f"#{_esc_formatted(fb).replace('->', '-&gt;')}" if fb else "")
+            f"={weight}{_esc_formatted(a)}" + (f"#{_short_feedback(fb, q['id'])}" if fb else "")
             for weight, a, fb in rows
         )
     if t == "numerical":

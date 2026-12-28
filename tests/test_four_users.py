@@ -214,6 +214,29 @@ def test_a_file_converted_onto_itself_still_says_what_is_left_out(tmp_path, caps
     assert "categories are left out (1 in your file)" in capsys.readouterr().err
 
 
+def test_questions_without_a_place_in_the_new_format_are_named_and_the_rest_is_written(tmp_path, capsys):
+    pairs = {"id": "m", "type": "matching", "stem": "?", "pairs": [{"prompt": "a", "match": "1"}, {"prompt": "b", "match": "2"}]}
+    (tmp_path / "b.json").write_bytes(dump(bank(pairs, single("a", "b")), ".json"))
+    command = ["convert", str(tmp_path / "b.json"), str(tmp_path / "b.md")]
+    assert main(command) == 1
+    assert "'m': text2qti has no matching questions (--skip-unsupported converts the rest)" in capsys.readouterr().err
+    assert main([*command, "--skip-unsupported"]) == 0
+    out, err = capsys.readouterr()
+    assert "skipped: question 'm': text2qti has no matching questions" in err and "1 question, 1 skipped" in out
+    assert len(load("b.md", (tmp_path / "b.md").read_bytes())["questions"]) == 1
+    (tmp_path / "b.json").write_bytes(dump(bank(pairs), ".json"))
+    assert main([*command, "--skip-unsupported"]) == 1  # nothing is left to write
+
+
+def test_a_question_that_holds_a_script_is_named():
+    for text, says in (("<script>alert(1)</script>", 1), ("<b onclick='x()'>a</b>", 1), ('<a href="javascript:x">a</a>', 1), ("if a < b and one = c", 0), ("the script on = off", 0)):
+        assert len([n for n in losses(bank({"id": "q", "type": "essay", "stem": text}), ".xml") if "script" in n]) == says, text
+
+
+def test_a_smaller_sign_is_not_a_tag():
+    assert plain("Is a &lt; b and c > d?") == "Is a < b and c > d?" and plain("x <3 y > z") == "x <3 y > z"
+
+
 def test_text2qti_files(tmp_path):
     q = "1.  How many?\n=   5\n"
     assert load("a.md", ("quiz title: T\ntitle: One\npoints: 2\n" + q).encode())["questions"][0]["points"] == 2

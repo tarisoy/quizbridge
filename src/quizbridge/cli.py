@@ -29,6 +29,9 @@ def _validate(files):
     return 1 if failed else 0
 
 
+SKIPPING = " (--skip-unsupported converts the rest)"
+
+
 def _skipping_helps(src):
     try:
         return bool(load(src, Path(src).read_bytes(), [])["questions"])
@@ -46,24 +49,24 @@ def _convert(src, dst, skip_unsupported=False):
         data = Path(src).read_bytes()  # once: src and dst can be the same file
         bank = load(src, data, skipped)
     except (OSError, ValueError) as e:  # the errors of all readers are ValueErrors
-        hint = " (--skip-unsupported converts the rest)" if skipped is None and _skipping_helps(src) else ""
-        print(_fault(src, e) + hint, file=sys.stderr)
+        print(_fault(src, e) + (SKIPPING if skipped is None and _skipping_helps(src) else ""), file=sys.stderr)
         return 1
-    for msg in skipped or []:
-        print(f"{src}: skipped: {msg}", file=sys.stderr)
     errors = validate_bank(bank)
     if errors:
         for msg in errors:
             print(f"{src}: {msg}", file=sys.stderr)
         return 1
+    unread, n = len(skipped or []), len(bank["questions"])
     try:
-        Path(dst).write_bytes(dump(bank, out_ext))
+        Path(dst).write_bytes(dump(bank, out_ext, skipped))
     except (OSError, ValueError) as e:
-        print(_fault(dst, e), file=sys.stderr)
+        print(_fault(dst, e) + (SKIPPING if skipped is None and n > 1 and isinstance(e, ValueError) else ""), file=sys.stderr)
         return 1
+    for msg in skipped or []:
+        print(f"{src}: skipped: {msg}", file=sys.stderr)
     for note in left_out(src, data) + losses(bank, out_ext):
         print(f"{dst}: note: {note}", file=sys.stderr)
-    n = len(bank["questions"])
+    n -= len(skipped or []) - unread
     print(f"{src} -> {dst}: {n} question{'s' * (n != 1)}" + (f", {len(skipped)} skipped" if skipped else ""))
     return 0
 

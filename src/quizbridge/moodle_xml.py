@@ -20,6 +20,12 @@ TYPES = {
     "single_choice": "multichoice", "multiple_choice": "multichoice", "true_false": "truefalse",
     "short_answer": "shortanswer", "numerical": "numerical", "matching": "matching", "essay": "essay",
 }
+# Settings that a bank has no field for, with what Moodle takes when a file does not say. Others are kept in metadata.moodle.
+SETTINGS = {
+    "penalty": "0.3333333", "answernumbering": "abc", "showstandardinstruction": "1", "shownumcorrect": "0",
+    "responseformat": "editor", "responserequired": "1", "responsefieldlines": "15", "minwordlimit": "0", "maxwordlimit": "0",
+    "attachments": "0", "attachmentsrequired": "0", "filetypeslist": "", "maxbytes": "0", "shuffleanswers": "1",
+}
 
 
 class MoodleXMLError(ValueError):
@@ -71,8 +77,9 @@ def _write_question(q):
     t = q["type"]
     el = ET.Element("question", {"type": TYPES[t]})
     meta = {}
-    if "metadata" in q:
-        meta["metadata"] = q["metadata"]
+    settings = q.get("metadata", {}).get("moodle", {})
+    if "metadata" in q and list(q["metadata"]) != ["moodle"]:
+        meta["metadata"] = {k: v for k, v in q["metadata"].items() if k != "moodle"}
     ids = [c["id"] for c in q.get("choices", [])]
     if ids != [choice_id(i) for i in range(len(ids))]:
         meta["choice_ids"] = ids
@@ -92,6 +99,10 @@ def _write_question(q):
         ET.SubElement(el, "defaultgrade").text = _num(q["points"])
     if len(q["id"]) <= ID_LIMIT:
         ET.SubElement(el, "idnumber").text = q["id"]
+    if t == "true_false":
+        settings = {"penalty": 1, **settings}  # as Moodle's own form does: a second try would always be right
+    for tag in SETTINGS.keys() & settings.keys() - ({"shuffleanswers"} if t != "matching" else set()):
+        ET.SubElement(el, tag).text = str(settings[tag])
 
     if t in ("single_choice", "multiple_choice"):
         ET.SubElement(el, "single").text = "true" if t == "single_choice" else "false"
@@ -364,9 +375,27 @@ def _read_question(el, n):
         q["files"] = files
     if mtype in ("shortanswer", "numerical"):
         keep_notes(q, [_note(a, mtype, kind) for a in answers])
-    if partial or "metadata" in meta:
-        q["metadata"] = {**meta.get("metadata", {}), **q.get("metadata", {}), **({"partial_credit": partial} if partial else {})}
+    kept = {**meta.get("metadata", {}), **q.get("metadata", {}), **({"partial_credit": partial} if partial else {})}
+    settings = _settings(el, mtype)
+    if settings:
+        kept["moodle"] = settings
+    if kept or "metadata" in meta:
+        q["metadata"] = kept
     return q
+
+
+def _settings(el, mtype):
+    out = {}
+    for tag, usual in {**SETTINGS, "penalty": {"truefalse": "1", "essay": "0"}.get(mtype, SETTINGS["penalty"])}.items():
+        value = _get(el, tag)
+        if value is None or (tag == "shuffleanswers" and mtype != "matching"):  # of choices it is a field of the bank
+            continue
+        value = {"": "1" if tag == "shownumcorrect" else usual, "true": "1", "false": "0"}.get(value.strip().lower(), value.strip())
+        if re.fullmatch(r"\d+(\.\d*)?", value):
+            value = _num(value)
+        if value != usual:
+            out[tag] = value
+    return out
 
 
 def _note(a, mtype, kind):

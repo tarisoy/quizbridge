@@ -5,8 +5,9 @@
 <!-- "Nothing is uploaded", kept by the browser itself: it refuses every address that is not in this list. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/pyodide/; connect-src 'self' https://cdn.jsdelivr.net/pyodide/; style-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/@fontsource/; font-src https://cdn.jsdelivr.net/npm/@fontsource/; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>quizbridge: move quiz questions between Moodle, Canvas and text</title>
-<meta name="description" content="Convert quiz questions between Moodle, Canvas, GIFT, Markdown and AI-written JSON, and see what gives an answer away. Runs in your browser; the file stays on your computer.">
+<title>Convert Canvas quizzes to Moodle and Moodle quizzes to Canvas, free | quizbridge</title>
+<meta name="description" content="Free quiz converter: Canvas QTI (.zip, .imscc) to Moodle XML, Moodle XML or GIFT to Canvas, and questions from ChatGPT or another chatbot to both. No account; your file stays on your computer.">
+<link rel="canonical" href="https://tarisoy.github.io/quizbridge/">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible@5/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible@5/700.css">
 <style>
@@ -70,8 +71,8 @@ footer { padding-bottom: 3rem; font-size: 1rem; }
 </head>
 <body>
 <header>
-  <h1>Take your quiz questions with you</h1>
-  <p>Move them between Moodle, Canvas and plain text, or bring in questions a chatbot wrote. You see the answer key and anything that gives an answer away before you import.</p>
+  <h1>Convert quiz questions between Canvas and Moodle</h1>
+  <p>Take your questions with you: a Canvas quiz to Moodle, a Moodle question bank to Canvas, or questions that a chatbot wrote with <a href="https://github.com/tarisoy/quizbridge/blob/main/docs/ai-questions.md">our prompt</a> to either. Before you import them, you see the answer key, everything that does not fit, and anything that gives an answer away.</p>
   <p><strong>Your file stays on your computer.</strong> The conversion runs inside this page; nothing is uploaded.</p>
 </header>
 <main>
@@ -192,11 +193,12 @@ def open_file(name, data):
 
 
 def save(ext):
+    left = []
     try:
-        data = dump(bank, ext)
+        data = dump(bank, ext, left)
     except Exception as e:  # whatever it is, the button must answer
         return json.dumps({"error": str(e)}), None
-    return json.dumps({"name": (re.sub(r'[\\/:*?"<>|\s]+', "-", bank["title"]).strip("-.") or "quiz") + ext, "losses": dropped + losses(bank, ext)}), data
+    return json.dumps({"name": (re.sub(r'[\\/:*?"<>|\s]+', "-", bank["title"]).strip("-.") or "quiz") + ext, "losses": [m + "; it is not in the file" for m in left] + dropped + losses(bank, ext)}), data
 </script>
 
 <script type="module">
@@ -229,23 +231,24 @@ const failed = () => say("The converter could not be loaded. Check your connecti
 ready.then(() => { if ($("check").hidden) say("Ready."); document.body.dataset.ready = "1"; }, (e) => { console.error(e); failed(); });
 
 async function open(name, bytes) {
-  say(document.body.dataset.ready ? "Reading " + name : `Getting ready (about 10 MB the first time), then reading ${name}`);
+  const what = name === PASTED ? "your text" : name;
+  say(document.body.dataset.ready ? "Reading " + what : `Getting ready (about 10 MB the first time), then reading ${what}`);
   $("check").hidden = $("save").hidden = true;  // the questions of the last file are no longer the ones to download
   let py, r;
   try { py = await ready; } catch { return failed(); }
-  say("Reading " + name);
+  say("Reading " + what);
   await new Promise((shown) => setTimeout(shown, 50));  // the page stands still while it reads, so let it show this first
   try {
     r = JSON.parse(py.globals.get("open_file")(name, bytes));
   } catch (e) {
     console.error(e);
-    return say(name + " could not be read.", true);
+    return say("Could not read " + what, true);
   }
   $("done").replaceChildren();
   $("check").hidden = $("save").hidden = Boolean(r.errors);
   if (r.errors) {
     const all = r.errors.concat(r.skipped), more = all.length > 10 ? `; and ${all.length - 10} more` : "";
-    say(`${what}: ${all.slice(0, 10).join("; ")}${more}` + (r.chat ? ". If a chatbot wrote it, paste this message into the chat and ask for a corrected version." : ""), true);
+    say(`Could not read ${what}: ${all.slice(0, 10).join("; ")}${more}` + (r.chat ? ". If a chatbot wrote it, paste this message into the chat and ask for a corrected version." : ""), true);
     return;
   }
   say(`Read ${what}: ${r.rows.length} question${r.rows.length === 1 ? "" : "s"}, shown below.`);

@@ -113,6 +113,10 @@ def validate_bank(data):
         if any(map(BROKEN_LATEX.search, texts)):
             errors.append(f"questions[{i}]: a formula lost its backslashes; in JSON write two for each one, "
                           f"as in \\\\frac (question {q['id']!r})")
+        try:
+            json.dumps(q, allow_nan=False)
+        except ValueError:
+            errors.append(f"questions[{i}]: a number in it is too large (question {q['id']!r})")
         for cid in _duplicates(c["id"] for c in q.get("choices", [])):
             errors.append(f"questions[{i}].choices: duplicate choice id {cid!r}")
         for prompt in _duplicates(p["prompt"] for p in q.get("pairs", [])):

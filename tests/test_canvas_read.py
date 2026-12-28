@@ -10,7 +10,7 @@ from quizbridge import validate_bank
 from quizbridge.canvas_qti import CanvasQTIError, write_canvas_package, write_canvas_qti
 from quizbridge.canvas_read import read_canvas_qti
 from quizbridge.cli import main
-from quizbridge.files import load
+from quizbridge.files import left_out, load
 from quizbridge.review import plain
 
 ROOT = Path(__file__).parent.parent
@@ -143,6 +143,24 @@ def test_course_export_with_two_quizzes_and_a_bank():
     assert [(q["id"], q["tags"]) for q in bank["questions"]] == [("E", ["Week 1"]), ("C", ["Week 1"]), ("E-2", ["Pool"])]
     # another system's cartridge has only the reduced version
     assert read_canvas_qti(reduced)["questions"][0]["type"] == "essay"
+
+
+def test_points_of_a_question_and_of_its_group():
+    one = item("essay_question")
+    free = one.replace("<qtimetadata>", "<qtimetadata><qtimetadatafield><fieldlabel>points_possible</fieldlabel><fieldentry>0.0</fieldentry></qtimetadatafield>")
+    assert only(quiz(free))["points"] == 0
+    group = ('<section ident="g" title="Pool"><selection_ordering><selection><selection_number>1</selection_number><selection_extension>'
+             f"<points_per_item>5.0</points_per_item></selection_extension></selection></selection_ordering>{one}{free}</section>")
+    xml = quiz(group, one)
+    assert [q.get("points") for q in read_canvas_qti(xml)["questions"]] == [5, 5, None]
+    assert left_out("a.qti.xml", xml.encode()) == ["question groups that show only some of their questions show all of them now (1 in your file)"]
+    assert left_out("a.qti.xml", xml.replace("<selection_number>1", "<selection_number>2").encode()) == []
+
+
+def test_comments_on_single_pairs_are_named():
+    note = '<itemfeedback ident="7_fb"><flow_mat><material><mattext>Near</mattext></material></flow_mat></itemfeedback>'
+    assert left_out("a.qti.xml", quiz(item("matching_question", extra=note)).encode()) == [
+        "comments on single pairs of matching questions are left out (1 in your file)"]
 
 
 def test_file_kinds(tmp_path, capsys):

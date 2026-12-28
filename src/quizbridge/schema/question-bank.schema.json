@@ -110,7 +110,7 @@
         },
         "points": {
           "type": "number",
-          "exclusiveMinimum": 0,
+          "minimum": 0,
           "default": 1
         },
         "feedback": {

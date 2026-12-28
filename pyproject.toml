@@ -1,15 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "quizbridge"
 dynamic = ["version"]
-description = "Move quiz questions between Moodle, Canvas and text files, check them, and see which ones worked"
+description = "Convert quiz questions between Canvas (QTI), Moodle (XML, GIFT) and text files, check them, and see which ones worked"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-keywords = ["moodle", "gift", "qti", "canvas", "quiz", "question-bank", "item-analysis"]
+keywords = ["moodle", "moodle-xml", "gift", "qti", "canvas-lms", "imscc", "text2qti", "quiz", "question-bank", "converter", "lms", "item-analysis"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",

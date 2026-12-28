@@ -6,6 +6,7 @@ import pytest
 
 from quizbridge import validate_bank
 from quizbridge.cli import main
+from quizbridge.files import losses
 from quizbridge.gift import read_gift, write_gift
 from quizbridge.moodle_xml import MoodleXMLError, read_moodle_xml, write_moodle_xml
 
@@ -87,6 +88,29 @@ def test_markup_is_written_as_cdata_like_moodle_does():
 def test_id_numbers_with_spaces():
     bank = read_moodle_xml(EXPORT.replace("primes-01", "T &amp; F 1"))
     assert validate_bank(bank) == [] and "T-F-1" in [q["id"] for q in bank["questions"]]
+
+
+def test_settings_of_moodle_are_kept():
+    def xml(kind, inner):
+        return (f'<quiz><question type="{kind}"><name><text>q</text></name><questiontext format="html"><text>What?</text></questiontext>{inner}'
+                '<answer fraction="100"><text>true</text></answer><answer fraction="0"><text>false</text></answer></question></quiz>')
+
+    def settings(text):
+        return read_moodle_xml(text)["questions"][0].get("metadata", {}).get("moodle")
+    usual = "<penalty>0.3333333</penalty><answernumbering>abc</answernumbering><showstandardinstruction>1</showstandardinstruction>"
+    assert settings(xml("multichoice", usual)) is None
+    changed = "<penalty>0.1000000</penalty><answernumbering>none</answernumbering><showstandardinstruction>0</showstandardinstruction><shownumcorrect/>"
+    kept = {"penalty": "0.1", "answernumbering": "none", "showstandardinstruction": "0", "shownumcorrect": "1"}
+    assert settings(xml("multichoice", changed)) == kept
+    bank = read_moodle_xml(xml("multichoice", changed))
+    assert read_moodle_xml(write_moodle_xml(bank)) == read_gift(write_gift(bank)) == bank
+    assert "settings of 1 question do not reach Moodle" in losses(bank, ".gift")[0] and losses(bank, ".xml") == losses(bank, ".zip") == []
+    essay = "<penalty>0</penalty><responseformat>plain</responseformat><responsefieldlines>5</responsefieldlines><maxbytes>0</maxbytes><minwordlimit></minwordlimit>"
+    assert settings(xml("essay", essay)) == {"responseformat": "plain", "responsefieldlines": "5"}
+    pairs = "".join(f"<subquestion><text>{p}</text><answer><text>x{p}</text></answer></subquestion>" for p in "ab")
+    assert settings(xml("matching", "<shuffleanswers>false</shuffleanswers>" + pairs)) == {"shuffleanswers": "0"}
+    assert settings(xml("truefalse", "<penalty>1.0000000</penalty>")) is None  # always so in Moodle, so it is written too
+    assert "<penalty>1</penalty>" in write_moodle_xml(read_moodle_xml(xml("truefalse", "")))
 
 
 def test_feedback_without_a_place_in_moodle_survives():

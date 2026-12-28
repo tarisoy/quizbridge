@@ -56,7 +56,7 @@ def write_markdown(bank):
 def _write_question(q, n):
     t = q["type"]
     if t == "matching":
-        raise MarkdownError(f"question {q['id']!r}: text2qti has no matching questions; take these questions out, or choose another format")
+        raise MarkdownError(f"question {q['id']!r}: text2qti has no matching questions")
     meta = {"id": q["id"], **{k: q[k] for k in LOSSY if k in q}}
     if "title" in q:
         meta["title"] = q["title"]
@@ -69,12 +69,12 @@ def _write_question(q, n):
     if ids != [choice_id(i) for i in range(len(ids))]:
         meta["choice_ids"] = ids
     if t == "single_choice" and len(ids) > 26:
-        raise MarkdownError(f"question {q['id']!r}: text2qti letters choices a) to z), so at most 26")
+        raise MarkdownError(f"question {q['id']!r}: text2qti has letters for 26 choices only")
 
     out = [META + json.dumps(meta, ensure_ascii=False), f"Title: {_one_line(q.get('title', q['id']))}"]
     if "points" in q:
-        if (q["points"] * 2) % 1:
-            raise MarkdownError(f"question {q['id']!r}: text2qti points must be whole or half numbers")
+        if (q["points"] * 2) % 1 or not q["points"]:
+            raise MarkdownError(f"question {q['id']!r}: text2qti takes only whole and half points above 0")
         out.append(f"Points: {_num(q['points'])}")
     out += _lines(f"{n}.  ", q["stem"])
     fb = q.get("feedback", {})

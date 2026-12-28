@@ -27,6 +27,7 @@ JSON_FAULTS = {
     "Extra data": "a second JSON object begins here; read them one after the other",
     "Expecting property name": 'names and texts stand between straight quotes ("), without comments and without a comma after the last one',
 }
+SCRIPT = re.compile(r"<script\b|<[a-z][^>]*\son\w+\s*=|\bjavascript:", re.I)
 STEM = re.compile("""["'“”](stem|question)["'“”]""")  # curly quotes: a chat window or a word processor changed them
 
 
@@ -140,10 +141,26 @@ def left_out(name, data):
             + [f"question groups that show only some of their questions show all of them now ({groups} in your file)"] * bool(groups))
 
 
-def dump(bank, ext):
+def dump(bank, ext, skipped=None):
+    """The bytes of a file. A question that the format has no place for raises a ValueError, or is named in `skipped` and left out."""
     if ext in (".gift", ".xml"):  # Moodle's Markdown would eat the backslash of \(x\)
         bank = {**bank, "questions": [map_texts(q, protect) for q in bank["questions"]]}
-    out = WRITERS[ext](bank)
+    write = WRITERS[ext]
+    try:
+        out = write(bank)
+    except ValueError:
+        if skipped is None:
+            raise
+        good = []
+        for q in bank["questions"]:
+            try:
+                write({**bank, "questions": [q]})
+                good.append(q)
+            except ValueError as e:
+                skipped.append(str(e))
+        if not good:
+            raise
+        out = write({**bank, "questions": good})
     return out if isinstance(out, bytes) else out.encode("utf-8")
 
 
@@ -162,6 +179,7 @@ def losses(bank, ext):
         note(lambda q: "files" in q, f"the pictures and other files of # are left out; {ext} has no place for them")
     note(missing, "in # a picture or another file is missing: it is not in your file")
     note(lambda q: "IMS-CC-FILEBASE" in json.dumps(q), "the pictures and other files of # are left out; they cannot be read from Canvas files yet")
+    note(lambda q: SCRIPT.search("\n".join(_texts(q))), "# holds a script, which can run when somebody opens the question; look at it before you use the file")
     if ext in (".gift", ".xml"):
         note(_dollars, "Moodle will show the formulas of # as plain text; it needs \\( ... \\) instead of $ ... $")
     if ext == ".md":
@@ -170,6 +188,7 @@ def losses(bank, ext):
     elif canvas:
         note(_judged_essay, "the feedback for right or wrong answers of # (essay) is left out; Canvas has no place for it")
     if ext == ".gift":
+        note(lambda q: q.get("metadata", {}).get("moodle"), "Moodle's settings of # do not reach Moodle, such as the penalty for a wrong try; GIFT has no place for them")
         note(lambda q: q.get("points", 1) != 1, "Moodle gives 1 point for each question of a GIFT file, also for # with other points")
         note(lambda q: q["type"] != "true_false" and {"correct", "incorrect"} & q.get("feedback", {}).keys(),
              "the feedback for right or wrong answers of # does not reach Moodle; GIFT has it for true/false only")
@@ -194,7 +213,11 @@ def _judged_essay(q):
     return q["type"] == "essay" and {"correct", "incorrect"} & q.get("feedback", {}).keys()
 
 
-def _dollars(q):
-    texts = []  # one per line, so that a $ in one choice and a $ in the next are not a formula
+def _texts(q):
+    texts = []
     map_texts(q, texts.append)
-    return re.search(r"(?<!\$)\$(?=[^\s$/])[^$\n\\^_]*[\\^_][^$\n]*(?<!\s)\$(?![\d$])", "\n".join(texts))
+    return texts
+
+
+def _dollars(q):  # one text per line, so that a $ in one choice and a $ in the next are not a formula
+    return re.search(r"(?<!\$)\$(?=[^\s$/])[^$\n\\^_]*[\\^_][^$\n]*(?<!\s)\$(?![\d$])", "\n".join(_texts(q)))

@@ -97,6 +97,8 @@ def _reader(ext, text):
 def load(name, data, skipped=None):
     """Read a bank from the bytes of a file; raises a ValueError that says what is wrong."""
     ext = extension(name)
+    if ext in (".docx", ".doc", ".odt", ".rtf", ".pdf"):
+        raise ValueError(f"cannot read {ext}; copy the questions out of it as text, with a star before each right answer: *b) ...")
     if ext not in READS and ext != ".qti.xml":
         raise ValueError(f"cannot read {ext or 'files without an extension'}; use one of {', '.join(READS)}")
     if ext in (".zip", ".imscc"):

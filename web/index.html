@@ -30,6 +30,8 @@ button:disabled { opacity: .5; cursor: default; }
 #drop input:focus-visible + .file { outline: 3px solid var(--pencil); outline-offset: 2px; }
 #drop p:last-child { margin: .9rem 0 0; }
 textarea { width: 100%; min-height: 9rem; font: inherit; padding: .6rem; border: 2px solid var(--line); margin: .75rem 0; display: block; }
+#pasted { margin-top: 1rem; }
+pre { font: inherit; margin: 0 0 .75rem 1rem; }
 #status { min-height: 1.5em; margin: .9rem 0 0; }
 .wrong { color: var(--red); font-weight: 700; }
 ul.remarks { color: var(--red); padding-left: 1.2rem; margin: 0 0 1rem; max-width: 70ch; }
@@ -76,11 +78,15 @@ footer { padding-bottom: 3rem; font-size: 1rem; }
       <label class="file" for="file">Choose a file</label>
       <button type="button" class="plain" id="paste">Paste text</button>
       <button type="button" class="plain" id="example">Try an example</button>
-      <p>Or drop it here. Moodle: XML or GIFT export. Canvas: quiz export (.zip) or course export (.imscc).</p>
+      <p>Or drop it here. Moodle: XML or GIFT export. Canvas: quiz export (.zip) or course export (.imscc). Word: copy the questions and use “Paste text”.</p>
     </div>
     <form id="pasted" hidden>
-      <label for="text">Paste questions as GIFT, text2qti Markdown, or the JSON from <a href="https://github.com/tarisoy/quizbridge/blob/main/docs/ai-questions.md">our chatbot prompt</a>:</label>
-      <textarea id="text" spellcheck="false"></textarea>
+      <label for="text">Paste your questions. From Word they need a number, letters, and a star before the right answer:</label>
+      <pre id="how">1. What is 7 x 8?
+a) 54
+*b) 56</pre>
+      <p>GIFT, text2qti Markdown and the JSON from <a href="https://github.com/tarisoy/quizbridge/blob/main/docs/ai-questions.md">our chatbot prompt</a> work too. A chatbot can also bring your own questions into that form.</p>
+      <textarea id="text" spellcheck="false" aria-describedby="how"></textarea>
       <button>Read this text</button>
     </form>
     <p id="status" role="status">Getting ready (about 10 MB the first time)</p>
@@ -151,7 +157,7 @@ def open_file(name, data):
     data = bytes(data.to_py())
     try:
         found = load(name, data, skipped)
-        errors = ["none of the questions could be read"] if isinstance(found, dict) and found.get("questions") == [] else validate_bank(found)
+        errors = ["none of the questions could be read; a text looks like this, each on its own line: 1. Question a) wrong *b) right"] if isinstance(found, dict) and found.get("questions") == [] else validate_bank(found)
     except ValueError as e:
         errors = [str(e)]
     if errors:

@@ -186,7 +186,7 @@ def read_markdown(text, title="Imported from Markdown"):
             q = {"pending": pending, "stem": [m.group(2)], "items": [], "fb": {}}
             pending, target = {}, (q["stem"], 0)
         elif q is None:
-            raise MarkdownError(f"line {lineno}: expected a numbered question, got {s!r}")
+            raise MarkdownError(f"line {lineno}: {s!r} is not a question; questions start with a number, as in 1. ...")
         elif kind == "feedback":
             key = {"...": "general", "+": "correct", "-": "incorrect"}[m.group(1)]
             last = q["items"][-1] if q["items"] else None
@@ -213,7 +213,8 @@ def read_markdown(text, title="Imported from Markdown"):
         elif kind == "upload":
             raise MarkdownError(f"line {lineno}: file upload questions are not supported")
         else:
-            raise MarkdownError(f"line {lineno}: cannot parse {s!r}")
+            raise MarkdownError(f"line {lineno}: {s!r} is neither a question (1. ...) nor an answer (a) ...); "
+                                "mark the right answer with a star in front of it: *a) ...")
     finish()
 
     seen = set()

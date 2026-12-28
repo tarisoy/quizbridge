@@ -32,9 +32,16 @@ a mix of true and false answers; do not repeat the answer in the question;
 formulas in LaTeX between \\( and \\), with every backslash doubled as JSON needs it: "\\(\\frac{1}{2}\\)".
 ````
 
-Save the answer as `quiz.json`. Sentences before and after the JSON may stay.
+Copy the whole answer and paste it into the [web page](https://tarisoy.github.io/quizbridge/) ("Paste text"), which does steps 2 and 3
+without a command line, or save it as `quiz.json`. Sentences before and after the JSON may stay. Many questions often come in several
+blocks: take them one after the other.
+
+**You have the questions already**, typed in Word or on paper? Use the same text with another first line, and put your questions at the end:
+"Turn the questions below into the form below. Do not change their wording, their order or their answers."
 
 ## 2. Check it
+
+On the web page this happens by itself. On the command line:
 
 ```bash
 quizbridge validate quiz.json   # is it complete and well formed?

@@ -79,7 +79,7 @@ def validate_bank(data):
         return ['the file is a list; the questions belong into {"schema_version": "0.1", "title": "...", "questions": [...]}']
     errors = [
         f"{_path(e.absolute_path)}: {_in_words(e)}{_which(data, e.absolute_path)}"
-        for e in sorted(_validator().iter_errors(data), key=lambda e: list(map(str, e.absolute_path)))
+        for e in sorted(_validator().iter_errors(data), key=lambda e: [f"{p:06}" if isinstance(p, int) else p for p in e.absolute_path])
     ]
     if errors:
         return errors

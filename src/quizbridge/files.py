@@ -20,6 +20,14 @@ WRITERS = {
 SKIPPING = (read_gift, read_moodle_xml, read_canvas_qti)  # readers that can leave out single questions
 
 
+# what chatbots get wrong most, in words; the start of Python's message -> what to do
+JSON_HINTS = {
+    "Invalid \\escape": "; every backslash of a formula has to stand there twice, as in \\\\(\\\\frac{1}{2}\\\\)",
+    "Extra data": "; a second JSON object begins there; read them one after the other",
+    "Expecting property name": '; names and texts stand between straight quotes ("), and comments are not allowed',
+}
+
+
 class BrokenQuestionError(ValueError):
     pass
 
@@ -56,7 +64,8 @@ def _json(text):
     try:
         return json.loads(text, parse_constant=_finite, parse_float=_finite)
     except json.JSONDecodeError as e:
-        raise ValueError(f"this is not valid JSON: {e}") from None
+        hint = next((h for start, h in JSON_HINTS.items() if e.msg.startswith(start)), "")
+        raise ValueError(f"this is not valid JSON: {e}{hint}") from None
     except RecursionError:
         raise ValueError("this JSON is nested too deeply") from None
 
@@ -64,6 +73,8 @@ def _json(text):
 def _reply(text):
     """The JSON in a chatbot's reply, which often has a sentence before and after it; other texts unchanged."""
     fenced = [t for t in re.findall(r"^[ \t]*```\w*[ \t]*\n(.*?)\n[ \t]*```", text, re.S | re.M) if '"stem"' in t]
+    if len(fenced) > 1:
+        raise ValueError(f"the text has {len(fenced)} separate blocks of questions; read them one after the other")
     if fenced:
         return fenced[0]
     if re.search(r'"questions"\s*:\s*\[', text):
@@ -74,7 +85,7 @@ def _reply(text):
 def _reader(ext, text):
     """The reader for a text file. .xml and .txt are used for more than one format, so look inside."""
     start = text.lstrip()[:2000]
-    if ext == ".json" or (ext == ".txt" and start.startswith(("{", "[")) and '"stem"' in text):
+    if ext == ".json" or (ext == ".txt" and start.startswith(("{", "[")) and re.search("[\"'“”]stem[\"'“”]", text)):
         return _json
     if ext in (".xml", ".qti.xml", ".qti") or (ext == ".txt" and start.startswith("<?xml")):
         return read_canvas_qti if "<questestinterop" in start else read_moodle_xml

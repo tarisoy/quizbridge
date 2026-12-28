@@ -155,7 +155,7 @@ def open_file(name, data):
     except ValueError as e:
         errors = [str(e)]
     if errors:
-        return json.dumps({"errors": errors[:10], "skipped": skipped})
+        return json.dumps({"errors": errors, "skipped": skipped, "chat": b"stem" in data})
     bank, dropped = found, left_out(name, data)
     # the remarks name choices by letter, so give them the letters that the page shows
     shown = {**bank, "questions": [{**q, "choices": [{**c, "id": choice_id(i)} for i, c in enumerate(q["choices"])]} if "choices" in q else q
@@ -224,7 +224,8 @@ async function open(name, bytes) {
   $("done").replaceChildren();
   $("check").hidden = $("save").hidden = Boolean(r.errors);
   if (r.errors) {
-    say(name + ": " + r.errors.concat(r.skipped).slice(0, 10).join("; "), true);
+    const all = r.errors.concat(r.skipped), more = all.length > 10 ? `; and ${all.length - 10} more` : "";
+    say(`${name}: ${all.slice(0, 10).join("; ")}${more}` + (r.chat ? ". If a chatbot wrote it, paste this message into the chat and ask for a corrected version." : ""), true);
     return;
   }
   say("Read " + name + ".");

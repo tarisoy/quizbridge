@@ -112,7 +112,7 @@ def test_what_cannot_be_read_is_reported():
         read_canvas_qti(xml)
     skipped = []
     assert len(read_canvas_qti(xml, skipped=skipped)["questions"]) == 1
-    assert ["Pool" in skipped[0], "calculated_question" in skipped[1], "no correct answer" in skipped[2]] == [True] * 3
+    assert ["Pool" in skipped[0], "calculated questions" in skipped[1], "no correct answer" in skipped[2]] == [True] * 3
     for bad in ("<quiz/>", "not xml", quiz().replace("questestinterop", "other")):
         with pytest.raises(CanvasQTIError):
             read_canvas_qti(bad)
@@ -158,3 +158,20 @@ def test_choices_that_moodle_shuffles_are_shuffled_in_canvas():
     assert read_canvas_qti(write_canvas_package(bank))["questions"][0]["shuffle"] is True
     del bank["questions"][0]["shuffle"]
     assert "shuffle" not in read_canvas_qti(write_canvas_package(bank))["questions"][0]
+
+
+def test_a_course_export_does_not_give_each_question_twice():
+    """Canvas files every quiz question in the bank "Unfiled Questions" too, and exports all banks."""
+    source = '<qtimetadatafield><fieldlabel>assessment_question_identifierref</fieldlabel><fieldentry>{}</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>'
+    asked = [item("essay_question", text="Why?"), item("calculated_question", text="How many?"), item("essay_question", text="Who?")]
+    in_quiz = [q.replace("</qtimetadata></itemmetadata>", source.format(f"a{n}")) for n, q in enumerate(asked)]
+    asked[2] = asked[2].replace("Who?", "Who else?")  # changed in the bank afterwards
+    in_bank = [q.replace('ident="g1"', f'ident="a{n}"') for n, q in enumerate(asked + [item("essay_question", text="Only here")])]
+    pool = '<section ident="g7" title="Three of them"><selection_ordering><selection><sourcebank_ref>g9</sourcebank_ref></selection></selection_ordering></section>'
+    buf, skipped = io.BytesIO(), []
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("non_cc_assessments/a_bank.xml.qti", re.sub("<assessment[^>]*>", '<objectbank ident="g9">', quiz(*in_bank)).replace("/assessment", "/objectbank"))
+        zf.writestr("non_cc_assessments/g1.xml.qti", quiz(*in_quiz, pool, title="Week 1"))
+    bank = load("course.imscc", buf.getvalue(), skipped)
+    assert [q["stem"] for q in bank["questions"]] == ["Why?", "Who?", "Who else?", "Only here"]
+    assert skipped == ["Week 1, question 'How many?': calculated questions are not supported"]

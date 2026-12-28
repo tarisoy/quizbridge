@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 
 from quizbridge.canvas_qti import TYPES, CanvasQTIError
 from quizbridge.gift import choice_id, slug
-from quizbridge.markup import escape, from_html
+from quizbridge.markup import escape, from_html, plain
 
 KINDS = {v: k for k, v in TYPES.items()}
 MAX_UNPACKED = 300 << 20
@@ -119,19 +119,20 @@ def _question(item, n):
     if title == "Question":  # what Canvas calls a question without a name
         title = ""
     qid = ours or slug(title) or f"q{n}"
-    name = title or qid
+    presentation = item.find("{*}presentation")
+    stem = _text(next((m for m in presentation.iter() if m.tag.endswith("}material") or m.tag == "material"), None)
+                 if presentation is not None else None)
+    name = title or plain(stem)[:60] or qid  # the first words: nearly all questions in Canvas are just called "Question"
     kind = _kind(item, fields)
     is_matching = fields.get("question_type") == "matching_question"
     if kind is None and not is_matching:
-        raise CanvasQTIError(f"question {name!r}: {fields.get('question_type') or fields.get('cc_profile') or 'this kind of'} "
-                             "is not supported")
+        what = (fields.get("question_type") or fields.get("cc_profile") or "this kind of").removesuffix("_question").replace("_", " ")
+        raise CanvasQTIError(f"question {name!r}: {what} questions are not supported")
     q = {"id": qid, "type": kind or "matching"}
     if title and title != qid:
         q["title"] = title
-    presentation = item.find("{*}presentation")
-    q["stem"] = _text(next((m for m in presentation.iter() if m.tag.endswith("}material") or m.tag == "material"), None)
-                      if presentation is not None else None)
-    if not q["stem"]:
+    q["stem"] = stem
+    if not stem:
         raise CanvasQTIError(f"question {name!r}: no question text")
     try:
         points = Decimal(fields.get("points_possible") or 1)
@@ -245,6 +246,10 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
             raise CanvasQTIError(message)
         skipped.append(message)
 
+    # Canvas also keeps every question of a quiz in a question bank, and a course export contains all banks
+    roots.sort(key=lambda root: root.find("{*}assessment") is None)
+    banks = {bank.get("ident") for root in roots for bank in root.iterfind("{*}objectbank")}
+    in_quiz = {}  # id of the copy in the bank -> what the quiz says, None if it cannot be read
     titles, questions, seen = [], [], set()
     for root in roots:
         quiz = root.find("{*}assessment")
@@ -253,14 +258,23 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
              if f.findtext("{*}fieldlabel") == "bank_title"), None)) or ""
         titles.append(name.strip())
         for section in root.iterfind(".//{*}section"):
-            if section.find("{*}selection_ordering/{*}selection/{*}sourcebank_ref") is not None:
+            bank = section.findtext("{*}selection_ordering/{*}selection/{*}sourcebank_ref")
+            if bank is not None and bank not in banks:
                 problem(f"{name}: the group {section.get('title') or ''!r} draws its questions from a question bank, "
                         "which a quiz export does not contain (export the course, or the bank)")
         for item in root.iterfind(".//{*}item"):
+            copy = item.get("ident") if quiz is None else _fields(item).get("assessment_question_identifierref")
             try:
-                q = _question(item, len(questions) + 1)
+                q, reason = _question(item, len(questions) + 1), ""
             except CanvasQTIError as e:
-                problem(str(e))
+                q, reason = None, str(e)
+            content = q and {k: v for k, v in q.items() if k not in ("id", "points")}
+            if quiz is None and copy in in_quiz and in_quiz[copy] == content:
+                continue
+            if copy:
+                in_quiz[copy] = content
+            if reason:
+                problem(f"{name.strip()}, {reason}" if len(roots) > 1 and name.strip() else reason)
                 continue
             base, i = q["id"], 2
             while q["id"] in seen:

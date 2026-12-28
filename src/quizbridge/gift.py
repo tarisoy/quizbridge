@@ -11,6 +11,7 @@ import re
 
 from quizbridge.markup import from_moodle
 
+SPECIAL = "~=#{}:"
 META = "// @quizbridge "
 BANK_META = "// @quizbridge-bank "
 # Kept in the meta comment because GIFT has no syntax for them.
@@ -27,7 +28,7 @@ class GiftError(ValueError):
 
 
 def _esc(text):
-    return re.sub(r"([\\~=#{}:])", r"\\\1", text).replace("\n", "\\n")
+    return re.sub(rf"([\\{SPECIAL}])", r"\\\1", text).replace("\n", "\\n")
 
 
 def _esc_formatted(text):
@@ -37,7 +38,7 @@ def _esc_formatted(text):
 
 def _unesc(text):
     """Undo escapes; like Moodle, a backslash before any other character (\\frac) is kept."""
-    return re.sub(r"\\([\\~=#{}:n])", lambda m: "\n" if m[1] == "n" else m[1], text)
+    return re.sub(rf"\\([\\{SPECIAL}n])", lambda m: "\n" if m[1] == "n" else m[1], text)
 
 
 def _find(text, sep, start=0):

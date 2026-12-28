@@ -235,6 +235,8 @@ def test_a_question_that_holds_a_script_is_named():
 
 def test_a_smaller_sign_is_not_a_tag():
     assert plain("Is a &lt; b and c > d?") == "Is a < b and c > d?" and plain("x <3 y > z") == "x <3 y > z"
+    code = "<?php echo $name; ?>"  # but this is one: a browser would not show it
+    assert plain(code) == "" and plain(load("a.gift", ("Which? {=" + code.replace("=", "\\=") + " ~b}").encode())["questions"][0]["choices"][0]["text"]) == code
 
 
 def test_text2qti_files(tmp_path):

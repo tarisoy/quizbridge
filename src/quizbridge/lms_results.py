@@ -17,7 +17,7 @@ def _squash(text):
 
 
 def _untag(text):
-    return html.unescape(re.sub(r"</?[a-zA-Z!][^>]*>", " ", text))  # not "a < b and c > d"
+    return html.unescape(re.sub(r"<[a-zA-Z/!?][^>]*>", " ", text))  # not "a < b and c > d"
 
 
 @cache

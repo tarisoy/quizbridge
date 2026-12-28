@@ -34,7 +34,9 @@ def bank():
     questions = json.loads((ROOT / "examples" / "sample-bank.json").read_text("utf-8"))["questions"]
     for i in range(1000):
         q = with_the_rest(rnd, question(rnd, i))
-        questions.append({**q, "id": f"{rnd.choice(IDS)}{i}"})
+        # random texts can be nothing but markup, and a tolerance next to 10^21 is lost in Canvas's own arithmetic
+        if plain(q["stem"]) and not (q.get("answer") == 10**21 and "tolerance" in q):
+            questions.append({**q, "id": f"{rnd.choice(IDS)}{i}"})
     return {"schema_version": "0.1", "title": "Check", "questions": questions}
 
 

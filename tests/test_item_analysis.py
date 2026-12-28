@@ -1,5 +1,6 @@
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,12 @@ def test_upper_lower_groups(data):
     assert sum(o["all"] for o in opts.values()) == pytest.approx(1.0)  # every student picked one option
 
 
+def test_d_compares_the_best_students_with_the_weakest():
+    bank = {"questions": [{"id": f"q{k}", "type": "true_false", "stem": "?", "answer": True} for k in range(5)]}
+    rows = [(str(n), ["true"] * n + ["false"] * (5 - n)) for n in range(6)]  # 0 to 5 right, so groups of two without ties
+    assert [it.upper_lower for it in analyse(bank, [q["id"] for q in bank["questions"]], rows).item_stats] == [0.5, 1, 1, 1, 0.5]
+
+
 def test_wrong_answer_key_is_flagged(data):
     columns, rows, _ = data
     bank = copy.deepcopy(BANK)
@@ -121,6 +128,18 @@ def test_errors():
         analyse(BANK, ["nope"], [("s1", ["a"]), ("s2", ["b"])])
     with pytest.raises(ItemAnalysisError, match="at least 2"):
         analyse(BANK, ["sc-capital"], [("s1", ["b"])])
+
+
+def test_the_table_in_the_readme_is_what_analyze_prints(data):
+    rows = re.findall(r"^(?:40 students|\| `sc-).*", (ROOT / "README.md").read_text("utf-8"), re.M)
+    assert len(rows) == 3 and set(rows) <= set(report_markdown(data[2]).splitlines())
+
+
+def test_alpha_if_deleted_is_alpha_without_the_item(data):
+    columns, rows, stats = data
+    for j, it in enumerate(stats.item_stats):
+        rest = analyse(BANK, columns[:j] + columns[j + 1:], [(sid, cells[:j] + cells[j + 1:]) for sid, cells in rows])
+        assert it.alpha_if_deleted == pytest.approx(rest.alpha)
 
 
 def test_report_and_cli(tmp_path, capsys, data):

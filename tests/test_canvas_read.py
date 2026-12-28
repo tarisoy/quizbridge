@@ -95,6 +95,16 @@ def test_numerical(condition, expected):
     assert (q["answer"], q.get("tolerance")) == expected
 
 
+@pytest.mark.parametrize("body, rules, kind", [
+    (choices("a", "b"), full_marks(equal(11)), "single_choice"),
+    (choices("a", "b", cardinality="Multiple"), full_marks(equal(11)), "multiple_choice"),
+    ('<response_str><render_fib fibtype="Decimal"/></response_str>', full_marks(equal(5)), "numerical"),
+    ("<response_str><render_fib/></response_str>", full_marks(equal("Au")), "short_answer"),
+    ("<response_str><render_fib/></response_str>", "", "essay")])
+def test_a_question_that_does_not_name_its_type(body, rules, kind):
+    assert only(quiz(item("", body, rules)))["type"] == kind
+
+
 def test_texts():
     def stem(html):
         return only(quiz(item("essay_question", text=html.replace("&", "&amp;").replace("<", "&lt;"))))["stem"]

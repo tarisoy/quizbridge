@@ -48,8 +48,8 @@ def test_moodle_style_file():
 
 
 def test_generated_ids_are_unique():
-    bank = read_gift("::Same::A? {T}\n\n::Same::B? {F}\n")
-    assert [x["id"] for x in bank["questions"]] == ["Same", "Same-2"]
+    bank = read_gift("::Same::A? {T}\n\n::Same::B? {F}\n\n::Same::C? {F}\n")
+    assert [x["id"] for x in bank["questions"]] == ["Same", "Same-2", "Same-3"]
 
 
 @pytest.mark.parametrize("text", ["No answers here", "::Open title A? {T}", "Several {#=1 =2}", "Pair {=a -> b =c}"])

@@ -3,12 +3,9 @@ import json
 import sys
 from pathlib import Path
 
-from quizbridge.canvas_qti import CanvasQTIError
-from quizbridge.files import WRITERS, BrokenQuestionError, dump, extension, left_out, load, losses
-from quizbridge.gift import GiftError
+from quizbridge.files import WRITERS, dump, extension, left_out, load, losses
 from quizbridge.item_analysis import ItemAnalysisError, analyse, read_responses, report_dict, report_markdown
 from quizbridge.lms_results import read_canvas_student_analysis, read_moodle_responses
-from quizbridge.moodle_xml import MoodleXMLError
 from quizbridge.review import review_bank
 from quizbridge.validate import validate_bank
 
@@ -35,7 +32,7 @@ def _validate(files):
 def _skipping_helps(src):
     try:
         return bool(load(src, Path(src).read_bytes(), [])["questions"])
-    except ValueError:
+    except (OSError, ValueError):
         return False
 
 
@@ -46,9 +43,10 @@ def _convert(src, dst, skip_unsupported=False):
         return 1
     skipped = [] if skip_unsupported else None
     try:
-        bank = load(src, Path(src).read_bytes(), skipped)
+        data = Path(src).read_bytes()  # once: src and dst can be the same file
+        bank = load(src, data, skipped)
     except (OSError, ValueError) as e:  # the errors of all readers are ValueErrors
-        hint = " (--skip-unsupported converts the rest)" if skipped is None and isinstance(e, (GiftError, MoodleXMLError, CanvasQTIError, BrokenQuestionError)) and _skipping_helps(src) else ""
+        hint = " (--skip-unsupported converts the rest)" if skipped is None and _skipping_helps(src) else ""
         print(_fault(src, e) + hint, file=sys.stderr)
         return 1
     for msg in skipped or []:
@@ -63,7 +61,7 @@ def _convert(src, dst, skip_unsupported=False):
     except (OSError, ValueError) as e:
         print(_fault(dst, e), file=sys.stderr)
         return 1
-    for note in left_out(src, Path(src).read_bytes()) + losses(bank, out_ext):
+    for note in left_out(src, data) + losses(bank, out_ext):
         print(f"{dst}: note: {note}", file=sys.stderr)
     n = len(bank["questions"])
     print(f"{src} -> {dst}: {n} question{'s' * (n != 1)}" + (f", {len(skipped)} skipped" if skipped else ""))

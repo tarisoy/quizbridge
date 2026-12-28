@@ -68,6 +68,12 @@ def test_moodle_xml_puts_each_file_next_to_the_text_that_shows_it():
     assert load("x.xml", xml) == bank
 
 
+def test_a_file_that_no_text_shows_is_kept():
+    bank = read(XML.replace("@@PLUGINFILE@@/data/prices.csv", "https://example.org"))
+    assert "data/prices.csv" in [f["name"] for f in bank["questions"][0]["files"]]
+    assert load("x.xml", dump(bank, ".xml")) == bank
+
+
 def test_the_canvas_package_holds_the_files_and_links_to_them():
     package = zipfile.ZipFile(io.BytesIO(dump(read(), ".zip")))
     pictures = {n: package.read(n) for n in package.namelist() if n.startswith("images/")}
@@ -94,6 +100,11 @@ def test_convert_says_which_pictures_do_not_arrive(tmp_path, capsys):
     for name, lost in (("x.gift", True), ("x.md", True), ("x.qti.xml", True), ("x.zip", False), ("y.xml", False), ("x.json", False)):
         assert main(["convert", str(src), str(tmp_path / name)]) == 0
         assert ("the pictures and other files of 2 questions are left out" in capsys.readouterr().err) == lost, name
+
+
+def test_pictures_that_stay_behind_in_canvas_are_reported():
+    bank = load("x.zip", dump(read(), ".zip"))
+    assert losses(bank, ".xml") == ["the pictures and other files of 2 questions are left out; they cannot be read from Canvas files yet"]
 
 
 def test_a_picture_that_is_not_in_the_source_is_reported():

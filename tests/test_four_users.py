@@ -4,10 +4,12 @@ import json
 import xml.etree.ElementTree as ET
 import zipfile
 
+import markdown
 import pytest
 
 from quizbridge.cli import main
 from quizbridge.files import dump, left_out, load, losses
+from quizbridge.gift import read_gift
 from quizbridge.item_analysis import ItemAnalysisError, analyse, read_responses
 from quizbridge.lms_results import read_canvas_student_analysis, read_moodle_responses
 from quizbridge.markup import plain, render
@@ -86,6 +88,10 @@ def test_backslash_parentheses_survive_markdown():
     b = bank(single("a", "b", stem=r"Solve \(x_1 = 2\)"))
     for ext in (".gift", ".xml", ".zip", ".qti.xml"):
         assert plain(load("a" + ext, dump(b, ext))["questions"][0]["stem"]) == r"Solve \(x_1 = 2\)"
+    in_gift = read_gift(dump(b, ".gift").decode())["questions"][0]["stem"]
+    in_xml = ET.fromstring(dump(b, ".xml")).findtext("question/questiontext/text")
+    for text in (in_gift, in_xml):  # Moodle has no formulas of its own in Markdown
+        assert markdown.markdown(text) == r"<p>Solve \(x_1 = 2\)</p>"
 
 
 def test_dollar_formulas_are_noted_for_moodle():
@@ -200,6 +206,12 @@ def test_what_a_bank_has_no_place_for_is_said():
     assert [n.split(" are left out (1 ")[0] for n in left_out("a.xml", xml)] == [
         "categories", "hints", "units of numerical answers", "feedback texts for partly correct answers"]
     assert left_out("a.json", b"{}") == left_out("a.zip", dump(bank(single("a", "b")), ".zip")) == []
+
+
+def test_a_file_converted_onto_itself_still_says_what_is_left_out(tmp_path, capsys):
+    (tmp_path / "a.gift").write_text("$CATEGORY: a\n\n::q::? {=a ~b}\n")
+    assert main(["convert", str(tmp_path / "a.gift"), str(tmp_path / "a.gift")]) == 0
+    assert "categories are left out (1 in your file)" in capsys.readouterr().err
 
 
 def test_text2qti_files(tmp_path):

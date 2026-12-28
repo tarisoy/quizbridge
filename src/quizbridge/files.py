@@ -30,10 +30,6 @@ JSON_FAULTS = {
 STEM = re.compile("""["'“”](stem|question)["'“”]""")  # curly quotes: a chat window or a word processor changed them
 
 
-class BrokenQuestionError(ValueError):
-    pass
-
-
 def _set_aside(bank, skipped):
     """Treat a question that breaks the schema like an unsupported one, so that it does not cost the whole file."""
     if not validate_bank(bank):
@@ -46,7 +42,7 @@ def _set_aside(bank, skipped):
             continue
         message = f"question {q.get('title', q['id'])[:80]!r}: {problem}"
         if skipped is None:
-            raise BrokenQuestionError(message)
+            raise ValueError(message)
         skipped.append(message)
     return {**bank, "questions": good}
 

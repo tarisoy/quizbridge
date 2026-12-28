@@ -97,8 +97,8 @@ def _write_question(q, n):
             out += _lines("*   ", a)
     elif t == "numerical":
         tol = q.get("tolerance", 0)
-        exact = float(q["answer"]).is_integer() and not tol
-        out.append(f"=   {_num(q['answer'])}" + ("" if exact else f" +- {_num(tol)}"))
+        whole = float(q["answer"]).is_integer() and not tol
+        out.append(f"=   {_num(q['answer'])}" + ("" if whole else f" +- {_num(tol)}"))
     elif t == "essay":
         out.append("____")
     return out
@@ -156,7 +156,7 @@ def read_markdown(text, title="Imported from Markdown"):
                 indent = len(line) - len(line.lstrip())
             # keep blank lines and any indentation beyond the text's own (lists, code)
             extra = max(0, len(line) - len(line.lstrip()) - indent)
-            target[0][target[1]] += "\n" * (blanks + 1) + " " * extra + line.lstrip()
+            target[0] += "\n" * (blanks + 1) + " " * extra + line.lstrip()
             blanks = 0
             continue
         blanks, indent = 0, None
@@ -184,7 +184,7 @@ def read_markdown(text, title="Imported from Markdown"):
         if kind == "question":
             finish()
             q = {"pending": pending, "stem": [m.group(2)], "items": [], "fb": {}}
-            pending, target = {}, (q["stem"], 0)
+            pending, target = {}, q["stem"]
         elif q is None:
             raise MarkdownError(f"line {lineno}: {s!r} is not a question; questions begin with a number and a point: 1. ...")
         elif kind == "feedback":
@@ -192,18 +192,18 @@ def read_markdown(text, title="Imported from Markdown"):
             last = q["items"][-1] if q["items"] else None
             if key == "general" and last and last[0] in ("choice", "multi"):
                 last[2]["feedback"] = [m.group(2)]
-                target = (last[2]["feedback"], 0)
+                target = last[2]["feedback"]
             else:
                 q["fb"][key] = [m.group(2)]
-                target = (q["fb"][key], 0)
+                target = q["fb"][key]
         elif kind in ("choice", "multi"):
             correct = m.group(1) == "*"
             item = {"text": [m.group(3) if kind == "choice" else m.group(2)], "correct": correct}
             q["items"].append((kind, None, item))
-            target = (item["text"], 0)
+            target = item["text"]
         elif kind == "short":
             q["items"].append(("short", None, {"text": [m.group(1)]}))
-            target = (q["items"][-1][2]["text"], 0)
+            target = q["items"][-1][2]["text"]
         elif kind == "numeric":
             q["items"].append(("numeric", m.group(1).strip(), {}))
             target = None

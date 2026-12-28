@@ -58,6 +58,38 @@ def question(rnd, i):
     return q
 
 
+def with_the_rest(rnd, q):
+    """The question with the fields of the schema that question() leaves out."""
+    def some():
+        return rnd.random() < 0.3
+
+    def line():
+        return " ".join(text(rnd).split())
+    if some():
+        q["points"] = rnd.choice([0.5, 2, 3])
+    if some():
+        q["tags"] = list(dict.fromkeys([line(), line()]))
+    if "choices" in q and some():
+        q["shuffle"] = some()
+    if "choices" in q and some():  # ids of somebody else; two of them are ours for other choices
+        new = dict(zip("abcde", ["x-1", "c", "Z", "a", "e.2"]))
+        for c in q["choices"]:
+            c["id"] = new[c["id"]]
+        if "metadata" in q:
+            q["metadata"]["partial_credit"] = {new[k]: w for k, w in q["metadata"]["partial_credit"].items()}
+    if q["type"] == "short_answer" and some():
+        q["case_sensitive"] = True
+    if q["type"] in ("short_answer", "numerical") and some():
+        right = q["answers"][0] if "answers" in q else str(q["answer"])
+        note = line().replace("->", "").strip() or "Yes"  # "->" here still makes GIFT read a matching question: pull request 31
+        q["metadata"] = {**q.get("metadata", {}), "answer_feedback": {right: note}, "wrong_answers": [{"answer": "*", "feedback": "No"}]}
+    if q["type"] == "matching" and some():
+        q["distractors"] = [line()]
+    if q["type"] == "essay" and some():
+        q["grader_info"] = text(rnd)
+    return q
+
+
 @pytest.mark.parametrize("write, read, skip", [
     (write_gift, read_gift, ()), (write_moodle_xml, read_moodle_xml, ()), (write_markdown, read_markdown, ("matching",)),
 ], ids=["gift", "moodle-xml", "markdown"])
@@ -65,7 +97,7 @@ def test_random_banks_round_trip(write, read, skip):
     rnd = random.Random(2026)
     checked = 0
     for i in range(1500):
-        q = question(rnd, i)
+        q = with_the_rest(rnd, question(rnd, i))
         if q["type"] in skip:
             continue
         bank = {"schema_version": "0.1", "title": "t", "questions": [q]}

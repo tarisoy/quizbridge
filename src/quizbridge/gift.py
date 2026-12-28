@@ -11,7 +11,6 @@ import re
 
 from quizbridge.markup import from_moodle
 
-SPECIAL = "~=#{}:"
 META = "// @quizbridge "
 BANK_META = "// @quizbridge-bank "
 # Kept in the meta comment because GIFT has no syntax for them.
@@ -28,10 +27,7 @@ class GiftError(ValueError):
 
 
 def _esc(text):
-    out = text.replace("\\", "\\\\")
-    for ch in SPECIAL:
-        out = out.replace(ch, "\\" + ch)
-    return out.replace("\n", "\\n")
+    return re.sub(r"([\\~=#{}:])", r"\\\1", text).replace("\n", "\\n")
 
 
 def _esc_formatted(text):
@@ -41,34 +37,21 @@ def _esc_formatted(text):
 
 def _unesc(text):
     """Undo escapes; like Moodle, a backslash before any other character (\\frac) is kept."""
-    out, i = [], 0
-    while i < len(text):
-        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in SPECIAL + "\\n":
-            nxt = text[i + 1]
-            out.append("\n" if nxt == "n" else nxt)
-            i += 2
-        else:
-            out.append(text[i])
-            i += 1
-    return "".join(out)
+    return re.sub(r"\\([\\~=#{}:n])", lambda m: "\n" if m[1] == "n" else m[1], text)
+
+
+def _find(text, sep, start=0):
+    """Place of the first sep that has no backslash in front, or -1."""
+    marks = re.compile(rf"\\.|({re.escape(sep)})", re.S).finditer(text, start)
+    return next((m.start() for m in marks if m[1]), -1)
 
 
 def _split(text, sep):
-    """Split on unescaped occurrences of sep."""
-    parts, buf, i = [], [], 0
-    while i < len(text):
-        if text[i] == "\\":
-            buf.append(text[i:i + 2])
-            i += 2
-        elif text.startswith(sep, i):
-            parts.append("".join(buf))
-            buf = []
-            i += len(sep)
-        else:
-            buf.append(text[i])
-            i += 1
-    parts.append("".join(buf))
-    return parts
+    parts, start = [], 0
+    while (end := _find(text, sep, start)) != -1:
+        parts.append(text[start:end])
+        start = end + len(sep)
+    return [*parts, text[start:]]
 
 
 def _marked(raw, kind):
@@ -86,18 +69,6 @@ def _text(raw, kind):
     """Unescape a text and turn it into Markdown."""
     text, kind = _marked(raw, kind)
     return from_moodle(_unesc(text), kind)
-
-
-def _find(text, sep, start=0):
-    i = start
-    while i < len(text):
-        if text[i] == "\\":
-            i += 2
-            continue
-        if text.startswith(sep, i):
-            return i
-        i += 1
-    return -1
 
 
 def exact(x):
@@ -361,17 +332,8 @@ def _question(body, meta, number):
 
 
 def _tokens(block):
-    """Split an answer block into (marker, text) pairs on unescaped = and ~; text before the first has no marker."""
-    out, i, start, marker = [], 0, 0, ""
-    while i < len(block):
-        if block[i] == "\\":
-            i += 2
-            continue
-        if block[i] in "=~":
-            out.append((marker, block[start:i].strip()))
-            marker, start = block[i], i + 1
-        i += 1
-    out.append((marker, block[start:].strip()))
+    """Split an answer block into (marker, text) pairs at every = and ~ without a backslash; text before the first has no marker."""
+    out = [(marker, text.strip()) for marker, text in re.findall(r"(^|[=~])((?:[^\\=~]+|\\.?)*)", block, re.S)]
     return out if out[0][1] else out[1:]
 
 

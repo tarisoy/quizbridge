@@ -150,7 +150,7 @@ def test_a_chatbots_mistakes_are_named_and_nothing_is_lost():
     question = '{"schema_version": "0.1", "title": "T", "questions": [{"id": "q1", "type": "true_false", "stem": "Is \\\\(x\\\\) one?", "answer": true}]}'
     assert len(load("chat.txt", f"Here:\n```json\n{question}\n```\nBye".encode())["questions"]) == 1
     for reply, message in ((f"```json\n{question}\n```\nPart 2:\n```json\n{question}\n```", "2 separate blocks"), (f"{question}\n{question}", "second JSON object"),
-                           (question.replace('"', "“"), "straight quotes"), (question.replace('"', "'"), "straight quotes"), (question.replace("\\\\", "\\"), "twice")):
+                           (question.replace('"', "“"), "straight quotes"), (question.replace('"', "'"), "straight quotes"), (question.replace("\\\\", "\\"), "JSON needs two")):
         with pytest.raises(ValueError, match=message):
             load("chat.txt", reply.encode())
 

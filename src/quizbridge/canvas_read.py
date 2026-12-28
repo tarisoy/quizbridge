@@ -15,10 +15,12 @@ import zlib
 from decimal import Decimal, InvalidOperation
 
 from quizbridge.canvas_qti import TYPES, CanvasQTIError
-from quizbridge.gift import choice_id, slug
+from quizbridge.gift import choice_id, keep_notes, slug
 from quizbridge.markup import escape, from_html, plain
 
 KINDS = {v: k for k, v in TYPES.items()}
+PICK = "{*}selection_ordering/{*}selection"  # of a question group
+GENERAL = {"general_fb": "general", "correct_fb": "correct", "general_incorrect_fb": "incorrect"}
 MAX_UNPACKED = 300 << 20
 PROFILES = {"cc.multiple_choice.v0p1": "single_choice", "cc.multiple_response.v0p1": "multiple_choice",
             "cc.true_false.v0p1": "true_false", "cc.fib.v0p1": "short_answer", "cc.essay.v0p1": "essay"}
@@ -44,6 +46,13 @@ def _text(el):
     return _from_html(mat.text) if mat.get("texttype") == "text/html" else escape(mat.text.strip())
 
 
+def _option(el):
+    """The text of an option in a drop-down, which has no formats."""
+    mat = el.find(".//{*}mattext")
+    text = (mat.text or "") if mat is not None else ""
+    return plain(_from_html(text)) if mat is not None and mat.get("texttype") == "text/html" else " ".join(text.split())
+
+
 # ---------------------------------------------------------------- one question
 
 def _fields(item):
@@ -53,7 +62,7 @@ def _fields(item):
 
 def _kind(item, fields):
     if fields.get("question_type"):
-        return KINDS.get(fields["question_type"])
+        return KINDS.get(fields["question_type"])  # of a matching question too
     if fields.get("cc_profile"):
         return PROFILES.get(fields["cc_profile"])
     lids, strs = item.findall(".//{*}response_lid"), item.findall(".//{*}response_str")
@@ -119,31 +128,27 @@ def _question(item, n):
     if title == "Question":  # what Canvas calls a question without a name
         title = ""
     qid = ours or slug(title) or f"q{n}"
-    presentation = item.find("{*}presentation")
-    stem = _text(next((m for m in presentation.iter() if m.tag.endswith("}material") or m.tag == "material"), None)
-                 if presentation is not None else None)
+    stem = _text(item.find("{*}presentation//{*}material"))
     name = title or plain(stem)[:60] or qid  # the first words: nearly all questions in Canvas are just called "Question"
     kind = _kind(item, fields)
-    is_matching = fields.get("question_type") == "matching_question"
-    if kind is None and not is_matching:
+    if kind is None:
         what = (fields.get("question_type") or fields.get("cc_profile") or "other").removesuffix("_question").replace("_", " ").replace("calculated", "formula")
         raise CanvasQTIError(f"question {name!r}: {what} questions are not supported")
-    q = {"id": qid, "type": kind or "matching"}
+    q = {"id": qid, "type": kind}
     if title and title != qid:
         q["title"] = title
     q["stem"] = stem
     if not stem:
         raise CanvasQTIError(f"question {name!r}: no question text")
     try:
-        points = Decimal(fields.get("points_possible") or 1)
+        points = Decimal(item.get("points") or fields.get("points_possible") or 1)
     except InvalidOperation:
         points = Decimal(1)
-    if points > 0 and points != 1:
+    if points >= 0 and points != 1:
         q["points"] = _number(points)
 
     feedback = {f.get("ident"): _text(f) for f in item.iterfind("{*}itemfeedback")}
-    general = {k: feedback[i] for k, i in (("general", "general_fb"), ("correct", "correct_fb"), ("incorrect", "general_incorrect_fb"))
-               if feedback.get(i)}
+    general = {k: feedback[i] for i, k in GENERAL.items() if feedback.get(i)}
     if general:
         q["feedback"] = general
     rules = _right(item)
@@ -154,8 +159,7 @@ def _question(item, n):
         choices = []
         for i, label in enumerate(labels):
             cid = label.get("ident") or ""
-            own = cid.removeprefix(ident + "_") if ours and cid.startswith(ident + "_") else choice_id(i)
-            c = {"id": own, "text": _text(label), "correct": cid in right}
+            c = {"id": choice_id(i), "text": _text(label), "correct": cid in right}
             if feedback.get(f"{cid}_fb"):
                 c["feedback"] = feedback[f"{cid}_fb"]
             choices.append(c)
@@ -178,6 +182,10 @@ def _question(item, n):
         q.update(_numeric(rules, name))
     elif q["type"] == "matching":
         q.update(_matching(item, name))
+    if q["type"] in ("short_answer", "numerical"):  # comments that belong to one accepted answer
+        keep_notes(q, [((rule.findtext(".//{*}varequal") or "").strip() if "answers" in q else str(q["answer"]), 100, 0, feedback[ref])
+                       for rule in item.iterfind(".//{*}respcondition") for ref in (s.get("linkrefid") for s in rule.iterfind("{*}displayfeedback"))
+                       if ref not in GENERAL and feedback.get(ref)])
     return q
 
 
@@ -188,7 +196,7 @@ def _matching(item, name):
     pairs, options = [], {}
     for lid in item.iterfind(".//{*}response_lid"):
         for label in lid.iterfind(".//{*}response_label"):
-            options[label.get("ident")] = _text(label)
+            options[label.get("ident")] = _option(label)
         pairs.append((_text(lid.find("{*}material")), wanted.get(lid.get("ident"))))
     if len(pairs) < 2 or any(not prompt or not options.get(match) for prompt, match in pairs):
         raise CanvasQTIError(f"question {name!r}: a matching question needs at least two complete pairs")
@@ -229,6 +237,17 @@ def _documents(data):
     return [root for name, root in roots.items() if name.split("/")[0] not in full], shuffled
 
 
+def unread(data):
+    """What quizzes have and a bank has no place for: (groups that show only some of their questions, comments on single pairs)."""
+    roots, _ = _documents(data)
+    quizzes = [r for r in roots if r.find("{*}assessment") is not None]
+    groups = sum(int(s.findtext(PICK + "/{*}selection_number") or 0) < len(s.findall("{*}item"))
+                 for r in quizzes for s in r.iterfind(".//{*}section") if s.find(PICK) is not None)
+    pairs = sum(f.get("ident") not in GENERAL for r in quizzes for i in r.iterfind(".//{*}item")
+                if _fields(i).get("question_type") == "matching_question" for f in i.iterfind("{*}itemfeedback"))
+    return groups, pairs
+
+
 def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
     """Read a Canvas quiz or course export (bytes, or the text of one XML file) into a bank.
 
@@ -258,7 +277,10 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
              if f.findtext("{*}fieldlabel") == "bank_title"), None)) or ""
         titles.append(name.strip())
         for section in root.iterfind(".//{*}section"):
-            bank = section.findtext("{*}selection_ordering/{*}selection/{*}sourcebank_ref")
+            for each in section.iterfind(PICK + "/{*}selection_extension/{*}points_per_item"):
+                for item in section.iterfind("{*}item"):
+                    item.set("points", each.text or "")  # a group says how much each of its questions is worth
+            bank = section.findtext(PICK + "/{*}sourcebank_ref")
             if bank is not None and bank not in banks:
                 problem(f"{name}: the group {section.get('title') or ''!r} draws its questions from a question bank, "
                         "which a quiz export does not contain (export the course, or the bank)")

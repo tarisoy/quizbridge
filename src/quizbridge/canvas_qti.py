@@ -20,8 +20,8 @@ import zipfile
 from urllib.parse import quote
 
 from quizbridge.attachments import free_name, map_texts, rename, with_safe_names
-from quizbridge.gift import exact
-from quizbridge.markup import plain, render
+from quizbridge.gift import answer_notes, exact
+from quizbridge.markup import render
 from quizbridge.text import xml_safe
 
 NS = "http://www.imsglobal.org/xsd/ims_qtiasiv1p2"
@@ -61,6 +61,11 @@ def _num(x):
     return str(int(x)) if x.is_integer() else repr(x)
 
 
+def _xml(root):
+    ET.indent(root)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + xml_safe(ET.tostring(root, encoding="unicode")) + "\n"
+
+
 def _choices(q):
     if q["type"] == "true_false":
         return [{"id": "true", "text": "True", "correct": q["answer"]},
@@ -78,27 +83,29 @@ def write_canvas_qti(bank, ident="quizbridge_assessment"):
     section = _sub(assessment, "section", ident="root_section")
     for q in bank["questions"]:
         _item(section, q)
-    ET.indent(root)
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + xml_safe(ET.tostring(root, encoding="unicode")) + "\n"
+    return _xml(root)
 
 
 def _item(section, q):
     t = q["type"]
     qid = f"qb_{q['id']}"
     choices = _choices(q)
-    cid = {c["id"]: f"{qid}_{c['id']}" for c in choices}
+    # Canvas reads meaning into the names of the parts: it takes the first digits of an option as its number, drops the key
+    # when there is a "." in it, and sorts feedback by words such as "correct". So nothing of the question may be in them.
+    cid = {c["id"]: f"c{i}" for i, c in enumerate(choices, 1)}
+    notes = answer_notes(q)[0]
     item = _sub(section, "item", ident=qid, title=q.get("title", q["id"]))
 
     if t in ("single_choice", "true_false", "multiple_choice"):
         answer_ids = ",".join(cid.values())
     elif t == "short_answer":
-        answer_ids = ",".join(f"{qid}_a{i}" for i in range(len(q["answers"])))
+        answer_ids = ",".join(f"a{i}" for i in range(1, len(q["answers"]) + 1))
     elif t == "numerical":
-        answer_ids = f"{qid}_num"
+        answer_ids = "a1"
     elif t == "matching":
-        answer_ids = ",".join(f"{qid}_p{i}" for i in range(len(q["pairs"])))
+        answer_ids = ",".join(f"p{i}" for i in range(1, len(q["pairs"]) + 1))
         texts = dict.fromkeys([p["match"] for p in q["pairs"]] + q.get("distractors", []))
-        matches = {text: f"{qid}_m{i}" for i, text in enumerate(texts)}
+        matches = {text: f"m{i}" for i, text in enumerate(texts, 1)}
     else:
         answer_ids = ""
     _meta_fields(_sub(item, "itemmetadata"), [
@@ -113,16 +120,16 @@ def _item(section, q):
     if choices:
         lid = _sub(pres, "response_lid", ident="response1",
                    rcardinality="Multiple" if t == "multiple_choice" else "Single")
-        render = _sub(lid, "render_choice")
+        options = _sub(lid, "render_choice")
         for c in choices:
-            _material(_sub(render, "response_label", ident=cid[c["id"]]), c["text"])
+            _material(_sub(options, "response_label", ident=cid[c["id"]]), c["text"])
     elif t == "matching":
-        for i, p in enumerate(q["pairs"]):
-            lid = _sub(pres, "response_lid", ident=f"response_{qid}_p{i}")
+        for i, p in enumerate(q["pairs"], 1):
+            lid = _sub(pres, "response_lid", ident=f"response_p{i}")
             _material(lid, p["prompt"])
-            render = _sub(lid, "render_choice")
-            for text, ident in matches.items():  # Canvas shows these in a drop-down: plain text only
-                _sub(_sub(_sub(render, "response_label", ident=ident), "material"), "mattext", plain(text))
+            options = _sub(lid, "render_choice")
+            for text, ident in matches.items():  # Canvas shows these in a drop-down: plain text, as Moodle does
+                _sub(_sub(_sub(options, "response_label", ident=ident), "material"), "mattext", text)
     else:
         rs = _sub(pres, "response_str", ident="response1", rcardinality="Single")
         fib = _sub(rs, "render_fib", **({"fibtype": "Decimal"} if t == "numerical" else {}))
@@ -150,12 +157,18 @@ def _item(section, q):
             rc, cv = condition("Yes")
             _sub(cv, "varequal", cid[c["id"]], respident="response1")
             show(rc, f"{cid[c['id']]}_fb")
+    if t == "short_answer":
+        for i, a in enumerate(q["answers"], 1):
+            if a in notes:
+                rc, cv = condition("Yes")
+                _sub(cv, "varequal", a, respident="response1")
+                show(rc, f"a{i}_fb")
 
     if t == "matching":  # each pair is worth its share; Canvas shows no correct/incorrect feedback here
         share = f"{100 / len(q['pairs']):.2f}"
-        for i, p in enumerate(q["pairs"]):
+        for i, p in enumerate(q["pairs"], 1):
             rc = _sub(proc, "respcondition")
-            _sub(_sub(rc, "conditionvar"), "varequal", matches[p["match"]], respident=f"response_{qid}_p{i}")
+            _sub(_sub(rc, "conditionvar"), "varequal", matches[p["match"]], respident=f"response_p{i}")
             _sub(rc, "setvar", share, varname="SCORE", action="Add")
     elif t != "essay":
         rc, cv = condition("No")
@@ -179,6 +192,8 @@ def _item(section, q):
             _sub(rng, "vargte", lo, respident="response1")
             _sub(rng, "varlte", hi, respident="response1")
         _sub(rc, "setvar", "100", action="Set", varname="SCORE")
+        if t == "numerical" and notes:
+            show(rc, "a1_fb")
         if "correct" in fb:
             show(rc, "correct_fb")
         if "incorrect" in fb:
@@ -192,6 +207,9 @@ def _item(section, q):
     for c in choices:
         if "feedback" in c:
             _feedback(item, f"{cid[c['id']]}_fb", c["feedback"])
+    for i, a in enumerate(q.get("answers", notes if t == "numerical" else []), 1):
+        if a in notes:
+            _feedback(item, f"a{i}_fb", notes[a])
 
 
 def _feedback(item, ident, text):
@@ -205,11 +223,6 @@ def _feedback(item, ident, text):
 CANVAS_NS = "http://canvas.instructure.com/xsd/cccv1p0"
 CP_NS = "http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1"
 IMSMD = "http://www.imsglobal.org/xsd/imsmd_v1p2"
-
-
-def _xml(root):
-    ET.indent(root)
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + xml_safe(ET.tostring(root, encoding="unicode")) + "\n"
 
 
 def _manifest(ids, date, pictures):

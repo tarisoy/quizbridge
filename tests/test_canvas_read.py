@@ -61,7 +61,7 @@ def test_our_own_package_comes_back():
     lost = {"tags", "metadata", "grader_info", "case_sensitive", "shuffle"}  # no place in the format; shuffling is one switch per quiz
     for before, after in zip(SAMPLE["questions"], bank["questions"], strict=True):
         before = {k: v for k, v in before.items() if k not in lost and not (k == "tolerance" and v == 0)}
-        assert after.pop("shuffle", False) == ("choices" in after)
+        assert "shuffle" not in after  # most of its questions do not ask for it
         if before["type"] == "essay":
             before.pop("feedback", None), after.pop("feedback", None)
         assert shown(before) == shown(after)
@@ -174,4 +174,4 @@ def test_a_course_export_does_not_give_each_question_twice():
         zf.writestr("non_cc_assessments/g1.xml.qti", quiz(*in_quiz, pool, title="Week 1"))
     bank = load("course.imscc", buf.getvalue(), skipped)
     assert [q["stem"] for q in bank["questions"]] == ["Why?", "Who?", "Who else?", "Only here"]
-    assert skipped == ["Week 1, question 'How many?': calculated questions are not supported"]
+    assert skipped == ["Week 1, question 'How many?': formula questions are not supported"]

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from quizbridge.attachments import map_texts, missing
 from quizbridge.canvas_qti import shuffled, write_canvas_package, write_canvas_qti
-from quizbridge.canvas_read import read_canvas_qti
+from quizbridge.canvas_read import read_canvas_qti, unread
 from quizbridge.gift import answer_notes, partial_credit, read_gift, write_gift
 from quizbridge.markup import protect
 from quizbridge.markdown import read_markdown, write_markdown
@@ -124,9 +124,13 @@ def load(name, data, skipped=None):
 
 
 def left_out(name, data):
-    """What a Moodle file has and a bank has no place for, as sentences."""
+    """What a file has and a bank has no place for, as sentences."""
     ext, text = extension(name), "" if extension(name) in (".zip", ".imscc") else decode(data)
-    if ext in (".gift", ".txt"):
+    groups = 0
+    if ext in (".zip", ".imscc") or "<questestinterop" in text[:2000]:
+        groups, pairs = unread(data)
+        found = {"comments on single pairs of matching questions": pairs}
+    elif ext in (".gift", ".txt"):
         found = {"categories": len(re.findall(r"^\s*\$CATEGORY:", text, re.M))}
     elif "<quiz" in text[:2000]:
         has_text = r"[^>]*>\s*<text>\s*(?!</text>|<!\[CDATA\[\s*\]\]>)\S"
@@ -136,7 +140,8 @@ def left_out(name, data):
                  "feedback texts for partly correct answers": len(re.findall("<partiallycorrectfeedback" + has_text, text))}
     else:
         found = {}
-    return [f"{what} are left out ({n} in your file)" for what, n in found.items() if n]
+    return ([f"{what} are left out ({n} in your file)" for what, n in found.items() if n]
+            + [f"question groups that show only some of their questions show all of them now ({groups} in your file)"] * bool(groups))
 
 
 def dump(bank, ext):

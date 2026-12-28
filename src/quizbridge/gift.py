@@ -101,8 +101,8 @@ def _find(text, sep, start=0):
 
 
 def exact(x):
-    """9.81 - 0.05 as 9.76, not 9.760000000000002; small numbers such as 1.6e-19 stay."""
-    return float(f"{x:.12g}")
+    """9.81 - 0.05 as 9.76, not 9.760000000000002; all digits of 1099511627776 and of 1.6e-19 stay."""
+    return float(f"{x:.15g}")
 
 
 def _num(x):

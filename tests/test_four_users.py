@@ -199,7 +199,7 @@ def test_what_a_bank_has_no_place_for_is_said():
            b'<responsetemplate format="html"><text></text></responsetemplate></question></quiz>')
     assert [n.split(" are left out (1 ")[0] for n in left_out("a.xml", xml)] == [
         "categories", "hints", "units of numerical answers", "feedback texts for partly correct answers"]
-    assert left_out("a.zip", b"") == []
+    assert left_out("a.json", b"{}") == left_out("a.zip", dump(bank(single("a", "b")), ".zip")) == []
 
 
 def test_text2qti_files(tmp_path):

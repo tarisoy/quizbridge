@@ -48,6 +48,7 @@ def render(text):
 
 
 def _words(page):
+    page = re.sub(r"<(style|script)\b.*?</\1>", " ", page, flags=re.S | re.I)  # R/exams puts a style sheet into every question
     page = re.sub(r"</?(b|strong|i|em|u|s|sub|sup|span|code|a|font)\b[^>]*>", "", page, flags=re.I)  # H<sub>2</sub>O
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", page)).split())
 

@@ -127,7 +127,7 @@ def left_out(name, data):
                  "feedback texts for partly correct answers": len(re.findall("<partiallycorrectfeedback" + has_text, text))}
     else:
         found = {}
-    return [f"{n} {what} in the file; a bank has no place for them" for what, n in found.items() if n]
+    return [f"{what}: {n} in the original, not carried over" for what, n in found.items() if n]
 
 
 def dump(bank, ext):
@@ -161,7 +161,10 @@ def losses(bank, ext):
                    "so the default scoring applies")
     questions = bank["questions"]
     if ext in (".gift", ".xml"):
-        dollars = sum(bool(re.search(r"(?<!\$)\$(?=[^\s$])[^$\n]*[\\^_][^$\n]*(?<!\s)\$(?![\d$])", json.dumps(q))) for q in questions)
+        def texts(q, found):  # one per line, so that a $ in one choice and a $ in the next are not a formula
+            map_texts(q, found.append)
+            return "\n".join(found)
+        dollars = sum(bool(re.search(r"(?<!\$)\$(?=[^\s$/])[^$\n]*[\\^_][^$\n]*(?<!\s)\$(?![\d$])", texts(q, []))) for q in questions)
         if dollars:
             out.append(f"{dollars} question(s) with formulas between single $ signs; Moodle shows these as text, "
                        "it knows \\( ... \\) and $$ ... $$")

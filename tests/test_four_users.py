@@ -192,13 +192,13 @@ def test_one_bad_grade_costs_one_question():
 
 def test_what_a_bank_has_no_place_for_is_said():
     gift = b"$CATEGORY: a\n\n::q::? {=a ~b}\n\n$CATEGORY: b\n"
-    assert left_out("a.gift", gift) == ["2 categories in the file; a bank has no place for them"]
+    assert left_out("a.gift", gift) == ["categories: 2 in the original, not carried over"]
     xml = (b'<quiz><question type="category"><category><text>x</text></category></question><question type="numerical">'
            b'<hint format="html"><text>think</text></hint><hint format="html"><text></text></hint><units><unit><multiplier>1</multiplier></unit></units>'
            b'<partiallycorrectfeedback format="html"><text><![CDATA[half]]></text></partiallycorrectfeedback>'
            b'<responsetemplate format="html"><text></text></responsetemplate></question></quiz>')
     assert [n.split(" in the")[0] for n in left_out("a.xml", xml)] == [
-        "1 categories", "1 hints", "1 units of numerical answers", "1 feedback texts for partly correct answers"]
+        "categories: 1", "hints: 1", "units of numerical answers: 1", "feedback texts for partly correct answers: 1"]
     assert left_out("a.zip", b"") == []
 
 

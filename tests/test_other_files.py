@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from quizbridge.cli import main
-from quizbridge.files import WRITERS, dump, load
+from quizbridge.files import WRITERS, dump, load, losses
+from quizbridge.markup import plain
 
 ROOT = Path(__file__).parent.parent
 BANK = ROOT / "examples" / "sample-bank.json"
@@ -158,3 +159,15 @@ def test_a_quiz_without_a_title_is_called_like_its_file():
     assert load("Sınav 1.gift", b"Is it? {T}")["title"] == "Sınav 1"
     assert load("folder/QUIZ.XML", b'<quiz><question type="essay"><questiontext><text>Why?</text></questiontext></question></quiz>')["title"] == "QUIZ"
     assert load("x.md", b"Quiz title: Own\n\n1. Q\n*a) b\nc) d\n")["title"] == "Own"
+
+
+def test_notes_on_dollar_signs_are_about_formulas_only():
+    def noted(*choices):
+        return any("$" in n for n in losses(load("a.gift", ("Q? {=" + " ~".join(choices) + "}").replace("$ ", "$").encode()), ".xml"))
+    assert noted("$x_1 + 2$", "no")
+    assert not noted('RUN echo "$MY_VERSION"', 'ENV MY_VERSION\\="$MY_VERSION"')
+    assert not noted('<img src\\="$IMS-CC-FILEBASE$/a_b.png">', '<img src\\="$IMS-CC-FILEBASE$/c_d.png">')
+
+
+def test_a_style_sheet_is_not_part_of_the_question():
+    assert plain("<style>.a { color: red }</style><p>How many?</p>") == "How many?"

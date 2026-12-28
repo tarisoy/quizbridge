@@ -21,15 +21,15 @@ a { color: var(--ink); }
 section { border-top: 3px solid var(--ink); padding: 1.25rem 0 2.25rem; margin-top: 1.5rem; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 3px solid var(--pencil); outline-offset: 2px; }
-button, .file { font: inherit; font-weight: 700; color: #fff; background: var(--ink); border: 2px solid var(--ink); border-radius: 2rem; padding: .55rem 1.35rem; cursor: pointer; display: inline-block; }
+button, .file { font: inherit; font-weight: 700; color: #fff; background: var(--ink); border: 2px solid var(--ink); border-radius: 2rem; padding: .55rem 1.35rem; margin: 0 .2rem .5rem 0; cursor: pointer; display: inline-block; }
 button.plain { background: none; color: var(--ink); }
 button:disabled { opacity: .5; cursor: default; }
 #drop { background: var(--band); border: 2px dashed var(--line); padding: 1.5rem 1.25rem; }
 #drop.over { border-color: var(--ink); border-style: solid; }
 #drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 #drop input:focus-visible + .file { outline: 3px solid var(--pencil); outline-offset: 2px; }
-#drop p:last-child { margin: .9rem 0 0; }
-textarea { width: 100%; min-height: 9rem; font: inherit; padding: .6rem; border: 2px solid var(--line); margin: .75rem 0; display: block; }
+#drop p:last-child { margin: .4rem 0 0; }
+textarea { width: 100%; min-height: 9rem; font: inherit; padding: .6rem; border: 2px solid var(--ink); margin: .75rem 0; display: block; }
 #pasted { margin-top: 1rem; }
 pre { font: inherit; margin: 0 0 .75rem 1rem; }
 #status { min-height: 1.5em; margin: .9rem 0 0; }
@@ -57,6 +57,8 @@ fieldset input { appearance: none; flex: none; width: 1.45rem; height: 1.45rem; 
 fieldset input:checked { background: var(--pencil); border-color: var(--pencil); }
 fieldset b { min-width: 8rem; }
 footer { padding-bottom: 3rem; font-size: 1rem; }
+.b.on, fieldset input:checked { print-color-adjust: exact; }
+@media (forced-colors: active) { .b.on, fieldset input:checked { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; color: Canvas; } }
 @media (max-width: 40rem) {
   #sheet > li { grid-template-columns: 1.8rem 1fr; gap: 0 .6rem; }
   fieldset label { align-items: start; }
@@ -94,7 +96,7 @@ a) 54
 
   <section id="check" hidden>
     <h2>2. Check them</h2>
-    <p id="summary"></p>
+    <p><span id="summary"></span> <a href="#save">Go to the download</a></p>
     <div id="skippedbox" hidden><p class="wrong">These could not be read and will be missing:</p><ul class="remarks" id="skipped"></ul></div>
     <ul class="remarks" id="general"></ul>
     <p id="clean">No giveaways found. Whether each answer is <em>right</em> is for you to check: a filled circle is what the file calls correct.</p>
@@ -138,18 +140,24 @@ NAMES = {"single_choice": "single choice", "multiple_choice": "multiple choice",
 bank, dropped = None, []
 
 
+def words(text):
+    """A text as the page shows it; pictures are named, not drawn."""
+    return (plain(text) + " [picture]" * bool(re.search(r"<img\b|!\[", text))).strip() or text
+
+
 def row(q):
     if "choices" in q:
-        key = {"options": [[c["id"].upper(), c["correct"], plain(c["text"]) or c["text"]] for c in q["choices"]]}
+        key = {"options": [[c["id"].upper(), c["correct"], words(c["text"])] for c in q["choices"]]}
     elif q["type"] == "true_false":
         key = {"options": [["T", q["answer"], "True"], ["F", not q["answer"], "False"]]}
     elif q["type"] == "numerical":
         key = {"lines": ["Answer: " + str(q["answer"]) + (f" ± {q['tolerance']}" if q.get("tolerance") else "")]}
     elif "pairs" in q:
-        key = {"lines": [f"{plain(p['prompt']) or p['prompt']} → {plain(p['match']) or p['match']}" for p in q["pairs"]]}
+        key = {"lines": [f"{words(p['prompt'])} → {words(p['match'])}" for p in q["pairs"]]}
     else:
         key = {"lines": ["Accepted: " + " / ".join(q["answers"]) if "answers" in q else "Graded by you"]}
-    return {"id": q["id"], "stem": plain(q["stem"]) or q.get("title", q["id"]), **key}
+    lost = ["a picture or file of this question stays in Canvas; add it again after the import"] if "IMS-CC-FILEBASE" in json.dumps(q) else []
+    return {"id": q["id"], "stem": words(q["stem"]), "lost": lost, **key}
 
 
 def open_file(name, data):
@@ -178,7 +186,7 @@ def open_file(name, data):
         "title": bank["title"], "types": types.most_common(), "skipped": skipped,
         "general": [f"{f['message']} (questions {', '.join(str(number[i]) for i in f['questions'])})"
                     for f in review if len(f["questions"]) > 1],
-        "rows": [{**row(q), "remarks": single.get(q["id"], [])} for q in shown["questions"]]})
+        "rows": [{**(found := row(q)), "remarks": single.get(q["id"], []) + found["lost"]} for q in shown["questions"]]})
 
 
 def save(ext):
@@ -214,14 +222,16 @@ const ready = (async () => {
   py.runPython($("glue").textContent);
   return py;
 })();
-ready.then(() => { if ($("check").hidden) say("Ready."); document.body.dataset.ready = "1"; },
-           (e) => { console.error(e); say("The converter could not be loaded. Check your connection, or whether your network blocks cdn.jsdelivr.net, then reload the page.", true); });
+const failed = () => say("The converter could not be loaded. Check your connection, or whether your network blocks cdn.jsdelivr.net, then reload the page.", true);
+ready.then(() => { if ($("check").hidden) say("Ready."); document.body.dataset.ready = "1"; }, (e) => { console.error(e); failed(); });
 
 async function open(name, bytes) {
-  say("Reading " + name);
+  say(document.body.dataset.ready ? "Reading " + name : `Getting ready (about 10 MB the first time), then reading ${name}`);
   $("check").hidden = $("save").hidden = true;  // the questions of the last file are no longer the ones to download
   let py, r;
-  try { py = await ready; } catch { return; }  // already reported
+  try { py = await ready; } catch { return failed(); }
+  say("Reading " + name);
+  await new Promise((shown) => setTimeout(shown, 50));  // the page stands still while it reads, so let it show this first
   try {
     r = JSON.parse(py.globals.get("open_file")(name, bytes));
   } catch (e) {
@@ -235,7 +245,7 @@ async function open(name, bytes) {
     say(`${name}: ${all.slice(0, 10).join("; ")}${more}` + (r.chat ? ". If a chatbot wrote it, paste this message into the chat and ask for a corrected version." : ""), true);
     return;
   }
-  say("Read " + name + ".");
+  say(`Read ${name}: ${r.rows.length} question${r.rows.length === 1 ? "" : "s"}, shown below.`);
   $("summary").textContent = `${r.rows.length} question${r.rows.length === 1 ? "" : "s"} in "${r.title}": ` + r.types.map(([t, n]) => `${n} ${t}`).join(", ") + ".";
   $("skippedbox").hidden = !r.skipped.length;
   list($("skipped"), r.skipped);
@@ -286,7 +296,7 @@ $("target").onsubmit = async (e) => {
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([data])), download: r.name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-  $("done").replaceChildren(p(`Downloaded ${r.name}. ${NEXT[ext]}`), ...r.losses.map((t) => p("Not in the file: " + t + ".", "wrong")));
+  $("done").replaceChildren(p(`Downloaded ${r.name}. ${NEXT[ext]}`), ...r.losses.map((t) => p("Please note: " + t + ".", "wrong")));
 };
 </script>
 </body>

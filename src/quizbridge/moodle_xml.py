@@ -392,7 +392,7 @@ def _settings(el, mtype):
             continue
         value = {"": "1" if tag == "shownumcorrect" else usual, "true": "1", "false": "0"}.get(value.strip().lower(), value.strip())
         if re.fullmatch(r"\d+(\.\d*)?", value):
-            value = _num(value)
+            value = _num(float(value))
         if value != usual:
             out[tag] = value
     return out

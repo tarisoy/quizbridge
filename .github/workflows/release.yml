@@ -17,7 +17,8 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install build twine
+      - run: pip install -e ".[test]" build twine
+      - run: pytest -q
       - run: python -m build
       - run: twine check --strict dist/*
       - name: The tag must match the package version
@@ -38,7 +39,7 @@ jobs:
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
 
   web-page:
     needs: publish

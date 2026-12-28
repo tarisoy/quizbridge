@@ -20,7 +20,7 @@ FORMAT = re.compile(r"^\[(html|moodle|plain|markdown)\]")
 FORMATS = {"html": "html", "moodle": "moodle_auto_format", "plain": "plain_text", "markdown": "markdown"}
 ID_LIMIT = 100  # the size of Moodle's database column for id numbers; a longer one stops the whole import
 WEIGHT = re.compile(r"%(-?\d{1,3}(?:\.\d*)?)%")
-NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 
 
 class GiftError(ValueError):
@@ -28,10 +28,7 @@ class GiftError(ValueError):
 
 
 def _esc(text):
-    out = text.replace("\\", "\\\\")
-    for ch in SPECIAL:
-        out = out.replace(ch, "\\" + ch)
-    return out.replace("\n", "\\n")
+    return re.sub(rf"([\\{SPECIAL}])", r"\\\1", text).replace("\n", "\\n")
 
 
 def _esc_formatted(text):
@@ -41,34 +38,21 @@ def _esc_formatted(text):
 
 def _unesc(text):
     """Undo escapes; like Moodle, a backslash before any other character (\\frac) is kept."""
-    out, i = [], 0
-    while i < len(text):
-        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in SPECIAL + "\\n":
-            nxt = text[i + 1]
-            out.append("\n" if nxt == "n" else nxt)
-            i += 2
-        else:
-            out.append(text[i])
-            i += 1
-    return "".join(out)
+    return re.sub(rf"\\([\\{SPECIAL}n])", lambda m: "\n" if m[1] == "n" else m[1], text)
+
+
+def _find(text, sep, start=0):
+    """Place of the first sep that has no backslash in front, or -1."""
+    marks = re.compile(rf"\\.|({re.escape(sep)})", re.S).finditer(text, start)
+    return next((m.start() for m in marks if m[1]), -1)
 
 
 def _split(text, sep):
-    """Split on unescaped occurrences of sep."""
-    parts, buf, i = [], [], 0
-    while i < len(text):
-        if text[i] == "\\":
-            buf.append(text[i:i + 2])
-            i += 2
-        elif text.startswith(sep, i):
-            parts.append("".join(buf))
-            buf = []
-            i += len(sep)
-        else:
-            buf.append(text[i])
-            i += 1
-    parts.append("".join(buf))
-    return parts
+    parts, start = [], 0
+    while (end := _find(text, sep, start)) != -1:
+        parts.append(text[start:end])
+        start = end + len(sep)
+    return [*parts, text[start:]]
 
 
 def _marked(raw, kind):
@@ -88,21 +72,9 @@ def _text(raw, kind):
     return from_moodle(_unesc(text), kind)
 
 
-def _find(text, sep, start=0):
-    i = start
-    while i < len(text):
-        if text[i] == "\\":
-            i += 2
-            continue
-        if text.startswith(sep, i):
-            return i
-        i += 1
-    return -1
-
-
 def exact(x):
-    """9.81 - 0.05 as 9.76, not 9.760000000000002; small numbers such as 1.6e-19 stay."""
-    return float(f"{x:.12g}")
+    """9.81 - 0.05 as 9.76, not 9.760000000000002; all digits of 1099511627776 and of 1.6e-19 stay."""
+    return float(f"{x:.15g}")
 
 
 def _num(x):
@@ -270,9 +242,10 @@ def read_gift(text, title="Imported from GIFT", skipped=None):
             try:
                 questions.append(_question(body, {**_moodle_comment(" ".join(comments)), **(meta or {})}, number))
             except GiftError as e:
+                message = f"question {number} of the file, {' '.join(body.split())[:60]!r}: {e}"
                 if skipped is None:
-                    raise
-                skipped.append(str(e))
+                    raise GiftError(message) from None
+                skipped.append(message)
         meta, chunk, comments = None, [], []
 
     for line in text.split("\n"):
@@ -320,13 +293,13 @@ def _question(body, meta, number):
     if body.startswith("::"):
         end = _find(body, "::", 2)
         if end == -1:
-            raise GiftError(f"question {number}: unterminated ::title::")
+            raise GiftError("its title begins with :: and has no :: at the end")
         name, body = _unesc(body[2:end]).strip(), body[end + 2:].strip()
 
     open_ = _find(body, "{")
     close = _find(body, "}", open_ + 1) if open_ != -1 else -1
     if open_ == -1 or close == -1:
-        raise GiftError(f"question {number}: missing {{answer}} block (a Moodle description is not a question)")
+        raise GiftError("it has no answers in { }")
     after = body[close + 1:]
     stem = body[:open_] + ("_____" + after if after else "")  # missing-word format, as Moodle does it
 
@@ -350,10 +323,9 @@ def _question(body, meta, number):
         feedback["general"] = _text(general, kind)
     feedback.update(meta.pop("feedback", {}))
     choice_ids = meta.pop("choice_ids", None)
-    _parse_answers(q, block.strip(), feedback, number, kind)
-    if choice_ids:
-        for c, cid in zip(q["choices"], choice_ids):
-            c["id"] = cid
+    _parse_answers(q, block.strip(), feedback, kind)
+    for c, cid in zip(q.get("choices", []), choice_ids or []):  # somebody may have edited the question since
+        c["id"] = cid
     if feedback:
         q["feedback"] = {k: feedback[k] for k in ("correct", "incorrect", "general") if k in feedback}
     q.update(meta)
@@ -361,17 +333,8 @@ def _question(body, meta, number):
 
 
 def _tokens(block):
-    """Split an answer block into (marker, text) pairs on unescaped = and ~; text before the first has no marker."""
-    out, i, start, marker = [], 0, 0, ""
-    while i < len(block):
-        if block[i] == "\\":
-            i += 2
-            continue
-        if block[i] in "=~":
-            out.append((marker, block[start:i].strip()))
-            marker, start = block[i], i + 1
-        i += 1
-    out.append((marker, block[start:].strip()))
+    """Split an answer block into (marker, text) pairs at every = and ~ without a backslash; text before the first has no marker."""
+    out = [(marker, text.strip()) for marker, text in re.findall(r"(^|[=~])((?:[^\\=~]+|\\.?)*)", block, re.S)]
     return out if out[0][1] else out[1:]
 
 
@@ -380,7 +343,7 @@ def _value(s):
     return int(v) if re.fullmatch(r"[-+]?\d+", s) else v
 
 
-def _numerical(q, block, number, kind):
+def _numerical(q, block, kind):
     block, *rest = _split(block, "~")
     accepted, notes = [], []
     for _, text in _tokens(block):
@@ -397,13 +360,13 @@ def _numerical(q, block, number, kind):
         elif one:
             answer, tol = _value(one.group(1)), _value(one.group(2) or "0")
         else:
-            raise GiftError(f"question {number}: unsupported numerical answer {spec!r}")
+            raise GiftError(f"the numerical answer {spec!r} cannot be read; write it like 3.14:0.01")
         worth = float(weight.group(1)) if weight else 100.0
         notes.append((_num(answer), worth, tol, _text("#".join(note), kind)))
         if worth > 0:
             accepted.append((answer, tol, worth))
     if len(accepted) != 1 or accepted[0][2] != 100:
-        raise GiftError(f"question {number}: numerical questions with several or partly correct answers are not supported")
+        raise GiftError("numerical questions with several or partly correct answers are not supported")
     q["type"] = "numerical"
     q["answer"], tol, _ = accepted[0]
     if tol:
@@ -413,7 +376,7 @@ def _numerical(q, block, number, kind):
     keep_notes(q, notes)
 
 
-def _parse_answers(q, block, feedback, number, kind):
+def _parse_answers(q, block, feedback, kind):
     if not block:
         q["type"] = "essay"
         return
@@ -430,7 +393,7 @@ def _parse_answers(q, block, feedback, number, kind):
         return
 
     if block.startswith("#"):
-        _numerical(q, block[1:], number, kind)
+        _numerical(q, block[1:], kind)
         return
 
     tokens = _tokens(block)
@@ -438,7 +401,7 @@ def _parse_answers(q, block, feedback, number, kind):
 
     if not is_choice and any("->" in t for _, t in tokens):
         if not all("->" in t for _, t in tokens):
-            raise GiftError(f"question {number}: a matching pair has no '->'")
+            raise GiftError("a matching pair has no '->'")
         q["type"] = "matching"
         pairs = [t.split("->", 1) for _, t in tokens]
         q["pairs"] = [{"prompt": _text(a, kind).replace("-&gt;", "->"), "match": _unesc(b).strip()} for a, b in pairs if a.strip()]

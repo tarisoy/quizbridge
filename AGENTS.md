@@ -19,7 +19,9 @@ Every change must keep `pytest -q` green. Add a failing test first when fixing a
 - `canvas_read.py` — Canvas reader; `files.py` — read and write by file name, used by `cli.py` and `web/index.html`.
 - `review.py` — writing flaws in valid banks (rules only).
 - `tools/check_moodle_live.py` + `moodle_live.php` — import into an installed Moodle (CI job `moodle-live`); it finds what the checks against source code cannot.
+- `tools/check_canvas_import.py` + `canvas_import.rb` — Canvas's own importer reads our packages (CI job `canvas-import`); it takes meaning from identifiers, so keep them neutral. `tools/check_canvas.py` — the other direction, with its exporter.
 - `text.py` — encodings, CSV separators, characters that XML does not allow.
+- `markup.py` — every text in a bank is Markdown; turns Moodle's four text formats and HTML into it, and it into HTML. `attachments.py` — pictures and other files of a question.
 - `cli.py` — `validate`, `review`, `convert` (by file extension), `analyze`.
 - `examples/` — the 20-question sample bank and simulated responses; `tests/fixtures/` — hand-written files.
 - `docs/PROGRESS.md` — progress log and known gaps; update it in every PR.

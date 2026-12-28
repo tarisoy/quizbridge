@@ -27,7 +27,7 @@ Done:
 - CI runs the tests on Windows too.
 
 Known gaps:
-- 4,000 questions take about 10 seconds; most of it is the check against the schema.
+- 4,000 questions take a few seconds, a Canvas package twice as long: every text goes through the Markdown converter, which is slow. The check against the schema takes one second.
 - Reports of Canvas and Moodle that Excel saved again were tried with our own fixtures only.
 
 ## Working agreement

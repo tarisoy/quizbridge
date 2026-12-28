@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from quizbridge.canvas_qti import write_canvas_qti
+from quizbridge.canvas_read import read_canvas_qti
 from quizbridge.cli import main
 
 ROOT = Path(__file__).parent.parent
@@ -42,20 +43,40 @@ def test_single_choice(items):
     item = items["qb_sc-capital"]
     assert meta(item, "points_possible") == "1"
     labels = [l.get("ident") for l in item.iterfind(".//q:response_label", NS)]
-    assert labels == ["qb_sc-capital_a", "qb_sc-capital_b", "qb_sc-capital_c", "qb_sc-capital_d"]
+    assert labels == ["c1", "c2", "c3", "c4"]
     assert meta(item, "original_answer_ids") == ",".join(labels)
-    assert scoring(item).find(".//q:varequal", NS).text == "qb_sc-capital_b"
+    assert scoring(item).find(".//q:varequal", NS).text == "c2"
     # per-choice feedback is linked and defined
-    assert item.find(".//q:displayfeedback[@linkrefid='qb_sc-capital_a_fb']", NS) is not None
-    assert item.find("q:itemfeedback[@ident='qb_sc-capital_a_fb']", NS) is not None
+    assert item.find(".//q:displayfeedback[@linkrefid='c1_fb']", NS) is not None
+    assert item.find("q:itemfeedback[@ident='c1_fb']", NS) is not None
+
+
+@pytest.mark.parametrize("qid", ["q7", "7.2", "correct_answer", "Kapitel-1.b"])
+def test_no_name_in_the_file_says_anything_about_the_question(qid):
+    """Canvas takes the first digits in the name of an option for its number, loses the key when there is a "." in it,
+    and sorts feedback by words such as "correct": seen in its importer (qti_exporter, QTIMigrationTool)."""
+    note = {"metadata": {"answer_feedback": {"Au": "Yes"}}}
+    bank = {"schema_version": "0.1", "title": "t", "questions": [
+        {"id": qid + "m", "type": "matching", "stem": "?", "pairs": [{"prompt": p, "match": m} for p, m in zip("xyz", ("1. War", "2. War", "*c*"))]},
+        {"id": qid + "s", "type": "single_choice", "stem": "?", "choices": [
+            {"id": "e.2", "text": "a", "correct": False, "feedback": "No"}, {"id": "Correct", "text": "b", "correct": True}]},
+        {"id": qid + "a", "type": "short_answer", "stem": "?", "answers": ["Ag", "Au"], **note},
+        {"id": qid + "n", "type": "numerical", "stem": "?", "answer": 79, "metadata": {"answer_feedback": {"79": "Right"}}}]}
+    xml = write_canvas_qti(bank)
+    names = {v for el in ET.fromstring(xml).iterfind(".//q:item//*", NS) for k, v in el.attrib.items() if k in ("ident", "respident", "linkrefid")}
+    assert names == {"response1", "answer1", *(f"response_p{i}" for i in (1, 2, 3)), "m1", "m2", "m3", "c1", "c2", "c1_fb", "a1_fb", "a2_fb"}
+    pairs, choice, short, number = read_canvas_qti(xml)["questions"]
+    assert pairs["pairs"] == bank["questions"][0]["pairs"]
+    assert [(c["correct"], c.get("feedback")) for c in choice["choices"]] == [(False, "No"), (True, None)]
+    assert short["metadata"] == note["metadata"] and number["metadata"] == bank["questions"][3]["metadata"]
 
 
 def test_multiple_answers_require_exact_set(items):
     cond = scoring(items["qb_mc-primes"]).find("q:conditionvar/q:and", NS)
     plain = [v.text for v in cond.findall("q:varequal", NS)]
     negated = [v.text for v in cond.findall("q:not/q:varequal", NS)]
-    assert plain == ["qb_mc-primes_a", "qb_mc-primes_b", "qb_mc-primes_d"]
-    assert negated == ["qb_mc-primes_c"]
+    assert plain == ["c1", "c2", "c4"]
+    assert negated == ["c3"]
     assert items["qb_mc-primes"].find(".//q:response_lid", NS).get("rcardinality") == "Multiple"
 
 
@@ -63,7 +84,7 @@ def test_true_false_and_its_feedback(items):
     item = items["qb_tf-sun"]
     texts = [m.text for m in item.iterfind(".//q:response_label//q:mattext", NS)]
     assert texts == ["<p>True</p>", "<p>False</p>"]
-    assert scoring(item).find(".//q:varequal", NS).text == "qb_tf-sun_false"
+    assert scoring(item).find(".//q:varequal", NS).text == "c2"
     assert item.find("q:itemfeedback[@ident='general_incorrect_fb']", NS) is not None
 
 

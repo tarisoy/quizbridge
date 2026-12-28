@@ -110,7 +110,7 @@
         },
         "points": {
           "type": "number",
-          "exclusiveMinimum": 0,
+          "minimum": 0,
           "default": 1
         },
         "feedback": {
@@ -163,10 +163,7 @@
           "type": "boolean"
         },
         "answer": {
-          "type": [
-            "boolean",
-            "number"
-          ]
+          "description": "true or false in true_false, a number in numerical."
         },
         "answers": {
           "type": "array",
@@ -219,6 +216,7 @@
       "allOf": [
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "single_choice"
@@ -247,6 +245,7 @@
             "properties": {
               "choices": {
                 "contains": {
+                  "type": "object",
                   "required": [
                     "correct"
                   ],
@@ -264,6 +263,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "multiple_choice"
@@ -292,6 +292,7 @@
             "properties": {
               "choices": {
                 "contains": {
+                  "type": "object",
                   "required": [
                     "correct"
                   ],
@@ -308,6 +309,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "true_false"
@@ -341,6 +343,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "short_answer"
@@ -370,6 +373,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "numerical"
@@ -404,6 +408,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "matching"
@@ -433,6 +438,7 @@
         },
         {
           "if": {
+            "required": ["type"],
             "properties": {
               "type": {
                 "const": "essay"

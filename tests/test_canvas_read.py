@@ -10,7 +10,7 @@ from quizbridge import validate_bank
 from quizbridge.canvas_qti import CanvasQTIError, write_canvas_package, write_canvas_qti
 from quizbridge.canvas_read import read_canvas_qti
 from quizbridge.cli import main
-from quizbridge.files import load
+from quizbridge.files import left_out, load
 from quizbridge.review import plain
 
 ROOT = Path(__file__).parent.parent
@@ -58,9 +58,10 @@ def shown(value):
 def test_our_own_package_comes_back():
     bank = read_canvas_qti(write_canvas_package(SAMPLE))
     assert validate_bank(bank) == [] and bank["title"] == SAMPLE["title"]
-    lost = {"tags", "metadata", "grader_info", "case_sensitive", "shuffle"}  # no place in the format
+    lost = {"tags", "metadata", "grader_info", "case_sensitive", "shuffle"}  # no place in the format; shuffling is one switch per quiz
     for before, after in zip(SAMPLE["questions"], bank["questions"], strict=True):
         before = {k: v for k, v in before.items() if k not in lost and not (k == "tolerance" and v == 0)}
+        assert "shuffle" not in after  # most of its questions do not ask for it
         if before["type"] == "essay":
             before.pop("feedback", None), after.pop("feedback", None)
         assert shown(before) == shown(after)
@@ -94,6 +95,16 @@ def test_numerical(condition, expected):
     assert (q["answer"], q.get("tolerance")) == expected
 
 
+@pytest.mark.parametrize("body, rules, kind", [
+    (choices("a", "b"), full_marks(equal(11)), "single_choice"),
+    (choices("a", "b", cardinality="Multiple"), full_marks(equal(11)), "multiple_choice"),
+    ('<response_str><render_fib fibtype="Decimal"/></response_str>', full_marks(equal(5)), "numerical"),
+    ("<response_str><render_fib/></response_str>", full_marks(equal("Au")), "short_answer"),
+    ("<response_str><render_fib/></response_str>", "", "essay")])
+def test_a_question_that_does_not_name_its_type(body, rules, kind):
+    assert only(quiz(item("", body, rules)))["type"] == kind
+
+
 def test_texts():
     def stem(html):
         return only(quiz(item("essay_question", text=html.replace("&", "&amp;").replace("<", "&lt;"))))["stem"]
@@ -111,7 +122,7 @@ def test_what_cannot_be_read_is_reported():
         read_canvas_qti(xml)
     skipped = []
     assert len(read_canvas_qti(xml, skipped=skipped)["questions"]) == 1
-    assert ["Pool" in skipped[0], "calculated_question" in skipped[1], "no correct answer" in skipped[2]] == [True] * 3
+    assert ["Pool" in skipped[0], "formula questions" in skipped[1], "no correct answer" in skipped[2]] == [True] * 3
     for bad in ("<quiz/>", "not xml", quiz().replace("questestinterop", "other")):
         with pytest.raises(CanvasQTIError):
             read_canvas_qti(bad)
@@ -134,6 +145,24 @@ def test_course_export_with_two_quizzes_and_a_bank():
     assert read_canvas_qti(reduced)["questions"][0]["type"] == "essay"
 
 
+def test_points_of_a_question_and_of_its_group():
+    one = item("essay_question")
+    free = one.replace("<qtimetadata>", "<qtimetadata><qtimetadatafield><fieldlabel>points_possible</fieldlabel><fieldentry>0.0</fieldentry></qtimetadatafield>")
+    assert only(quiz(free))["points"] == 0
+    group = ('<section ident="g" title="Pool"><selection_ordering><selection><selection_number>1</selection_number><selection_extension>'
+             f"<points_per_item>5.0</points_per_item></selection_extension></selection></selection_ordering>{one}{free}</section>")
+    xml = quiz(group, one)
+    assert [q.get("points") for q in read_canvas_qti(xml)["questions"]] == [5, 5, None]
+    assert left_out("a.qti.xml", xml.encode()) == ["question groups that show only some of their questions show all of them now (1 in your file)"]
+    assert left_out("a.qti.xml", xml.replace("<selection_number>1", "<selection_number>2").encode()) == []
+
+
+def test_comments_on_single_pairs_are_named():
+    note = '<itemfeedback ident="7_fb"><flow_mat><material><mattext>Near</mattext></material></flow_mat></itemfeedback>'
+    assert left_out("a.qti.xml", quiz(item("matching_question", extra=note)).encode()) == [
+        "comments on single pairs of matching questions are left out (1 in your file)"]
+
+
 def test_file_kinds(tmp_path, capsys):
     canvas, moodle = tmp_path / "quiz.zip", tmp_path / "quiz.xml"
     assert main(["convert", str(ROOT / "examples" / "sample-bank.json"), str(canvas)]) == 0
@@ -147,3 +176,30 @@ def test_file_kinds(tmp_path, capsys):
     assert load("chat.txt", b"```json\n" + json.dumps(SAMPLE).encode() + b"\n```\n") == SAMPLE
     with pytest.raises(ValueError, match="cannot read .docx"):
         load("quiz.docx", b"")
+
+
+def test_choices_that_moodle_shuffles_are_shuffled_in_canvas():
+    choices = [{"id": "a", "text": "Paris", "correct": True}, {"id": "b", "text": "Rome", "correct": False}]
+    bank = {"schema_version": "0.1", "title": "T", "questions": [{"id": "q", "type": "single_choice", "stem": "?", "shuffle": True, "choices": choices}]}
+    assert b"<shuffle_answers>true<" in zipfile.ZipFile(io.BytesIO(write_canvas_package(bank))).read(
+        next(n for n in zipfile.ZipFile(io.BytesIO(write_canvas_package(bank))).namelist() if n.endswith("assessment_meta.xml")))
+    assert read_canvas_qti(write_canvas_package(bank))["questions"][0]["shuffle"] is True
+    del bank["questions"][0]["shuffle"]
+    assert "shuffle" not in read_canvas_qti(write_canvas_package(bank))["questions"][0]
+
+
+def test_a_course_export_does_not_give_each_question_twice():
+    """Canvas files every quiz question in the bank "Unfiled Questions" too, and exports all banks."""
+    source = '<qtimetadatafield><fieldlabel>assessment_question_identifierref</fieldlabel><fieldentry>{}</fieldentry></qtimetadatafield></qtimetadata></itemmetadata>'
+    asked = [item("essay_question", text="Why?"), item("calculated_question", text="How many?"), item("essay_question", text="Who?")]
+    in_quiz = [q.replace("</qtimetadata></itemmetadata>", source.format(f"a{n}")) for n, q in enumerate(asked)]
+    asked[2] = asked[2].replace("Who?", "Who else?")  # changed in the bank afterwards
+    in_bank = [q.replace('ident="g1"', f'ident="a{n}"') for n, q in enumerate(asked + [item("essay_question", text="Only here")])]
+    pool = '<section ident="g7" title="Three of them"><selection_ordering><selection><sourcebank_ref>g9</sourcebank_ref></selection></selection_ordering></section>'
+    buf, skipped = io.BytesIO(), []
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("non_cc_assessments/a_bank.xml.qti", re.sub("<assessment[^>]*>", '<objectbank ident="g9">', quiz(*in_bank)).replace("/assessment", "/objectbank"))
+        zf.writestr("non_cc_assessments/g1.xml.qti", quiz(*in_quiz, pool, title="Week 1"))
+    bank = load("course.imscc", buf.getvalue(), skipped)
+    assert [q["stem"] for q in bank["questions"]] == ["Why?", "Who?", "Who else?", "Only here"]
+    assert skipped == ["Week 1, question 'How many?': formula questions are not supported"]

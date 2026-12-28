@@ -2,6 +2,7 @@
 import html
 import re
 import textwrap
+from functools import cache
 
 import markdown as md
 
@@ -44,14 +45,16 @@ def render(text):
         kept.append(_entities(m[0]))
         return f"\ue000{len(kept) - 1}\ue001"
     out = md.markdown(FORMULA.sub(keep, text), extensions=EXTENSIONS)
-    return re.sub("\ue000(\\d+)\ue001", lambda m: kept[int(m[1])], out)
+    return re.sub("\ue000(\\d+)\ue001", lambda m: kept[int(m[1])] if int(m[1]) < len(kept) else m[0], out)
 
 
 def _words(page):
+    page = re.sub(r"<(style|script)\b.*?</\1>", " ", page, flags=re.S | re.I)  # R/exams puts a style sheet into every question
     page = re.sub(r"</?(b|strong|i|em|u|s|sub|sup|span|code|a|font)\b[^>]*>", "", page, flags=re.I)  # H<sub>2</sub>O
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", page)).split())
+    return " ".join(html.unescape(re.sub(r"<[a-zA-Z/!?][^>]*>", " ", page)).split())  # "if a < b and c > d" holds no tag
 
 
+@cache  # the review and the web page ask three or four times for each text
 def plain(text):
     """Text as a student reads it: no Markdown, tags, entities or extra spaces."""
     return _words(render(text))
@@ -69,8 +72,8 @@ def escape(text):
     if _shows(text, wanted):
         return text
     careful = re.sub(r"([\\`*_\[\]])", r"\\\1", html.escape(text, quote=False))
-    careful = re.sub(r"^(\s*)([#>+-]|&gt;)", r"\1\\\2", careful, flags=re.M).replace("\\&gt;", "&gt;")
-    careful = re.sub(r"^(\s*\d+)([.)])", r"\1\\\2", careful, flags=re.M)
+    careful = re.sub(r"^([^\S\n]*)([#>+-]|&gt;)", r"\1\\\2", careful, flags=re.M).replace("\\&gt;", "&gt;")
+    careful = re.sub(r"^([^\S\n]*\d+)([.)])", r"\1\\\2", careful, flags=re.M)
     return careful if _shows(careful, wanted) else f"<p>{html.escape(text, quote=False)}</p>"
 
 

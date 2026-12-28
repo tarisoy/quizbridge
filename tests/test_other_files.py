@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from quizbridge.cli import main
-from quizbridge.files import WRITERS, dump, load
+from quizbridge.files import WRITERS, dump, load, losses
+from quizbridge.markup import plain
 
 ROOT = Path(__file__).parent.parent
 BANK = ROOT / "examples" / "sample-bank.json"
@@ -143,3 +144,30 @@ def test_line_breaks_of_other_programs(ext, br):
          "choices": [{"id": "a", "text": f"yes{br}b) maybe", "correct": True}, {"id": "b", "text": "no", "correct": False}]}
     again = load("x" + ext, dump({**bank, "title": f"My{br}quiz", "questions": [q]}, ext))
     assert len(again["questions"]) == 1 and len(again["questions"][0]["choices"]) == 2
+
+
+def test_a_chatbots_mistakes_are_named_and_nothing_is_lost():
+    question = '{"schema_version": "0.1", "title": "T", "questions": [{"id": "q1", "type": "true_false", "stem": "Is \\\\(x\\\\) one?", "answer": true}]}'
+    assert len(load("chat.txt", f"Here:\n```json\n{question}\n```\nBye".encode())["questions"]) == 1
+    for reply, message in ((f"```json\n{question}\n```\nPart 2:\n```json\n{question}\n```", "2 separate blocks"), (f"{question}\n{question}", "second JSON object"),
+                           (question.replace('"', "“"), "straight quotes"), (question.replace('"', "'"), "straight quotes"), (question.replace("\\\\", "\\"), "JSON needs two")):
+        with pytest.raises(ValueError, match=message):
+            load("chat.txt", reply.encode())
+
+
+def test_a_quiz_without_a_title_is_called_like_its_file():
+    assert load("Sınav 1.gift", b"Is it? {T}")["title"] == "Sınav 1"
+    assert load("folder/QUIZ.XML", b'<quiz><question type="essay"><questiontext><text>Why?</text></questiontext></question></quiz>')["title"] == "QUIZ"
+    assert load("x.md", b"Quiz title: Own\n\n1. Q\n*a) b\nc) d\n")["title"] == "Own"
+
+
+def test_notes_on_dollar_signs_are_about_formulas_only():
+    def noted(*choices):
+        return any("$" in n for n in losses(load("a.gift", ("Q? {=" + " ~".join(choices) + "}").replace("$ ", "$").encode()), ".xml"))
+    assert noted("$x_1 + 2$", "no")
+    assert not noted('RUN echo "$MY_VERSION"', 'ENV MY_VERSION\\="$MY_VERSION"')
+    assert not noted('<img src\\="$IMS-CC-FILEBASE$/a_b.png">', '<img src\\="$IMS-CC-FILEBASE$/c_d.png">')
+
+
+def test_a_style_sheet_is_not_part_of_the_question():
+    assert plain("<style>.a { color: red }</style><p>How many?</p>") == "How many?"

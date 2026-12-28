@@ -15,11 +15,14 @@ import zlib
 from decimal import Decimal, InvalidOperation
 
 from quizbridge.canvas_qti import TYPES, CanvasQTIError
-from quizbridge.gift import choice_id, slug
-from quizbridge.markup import escape, from_html
+from quizbridge.gift import choice_id, keep_notes, slug
+from quizbridge.markup import escape, from_html, plain
 
 KINDS = {v: k for k, v in TYPES.items()}
-MAX_UNPACKED = 300 << 20
+PICK = "{*}selection_ordering/{*}selection"  # of a question group
+GENERAL = {"general_fb": "general", "correct_fb": "correct", "general_incorrect_fb": "incorrect"}
+MAX_UNPACKED = 100 << 20
+UNREADABLE = (ET.ParseError, LookupError, ValueError)  # the last two: an encoding that the XML reader does not know
 PROFILES = {"cc.multiple_choice.v0p1": "single_choice", "cc.multiple_response.v0p1": "multiple_choice",
             "cc.true_false.v0p1": "true_false", "cc.fib.v0p1": "short_answer", "cc.essay.v0p1": "essay"}
 
@@ -44,6 +47,13 @@ def _text(el):
     return _from_html(mat.text) if mat.get("texttype") == "text/html" else escape(mat.text.strip())
 
 
+def _option(el):
+    """The text of an option in a drop-down, which has no formats."""
+    mat = el.find(".//{*}mattext")
+    text = (mat.text or "") if mat is not None else ""
+    return plain(_from_html(text)) if mat is not None and mat.get("texttype") == "text/html" else " ".join(text.split())
+
+
 # ---------------------------------------------------------------- one question
 
 def _fields(item):
@@ -53,7 +63,7 @@ def _fields(item):
 
 def _kind(item, fields):
     if fields.get("question_type"):
-        return KINDS.get(fields["question_type"])
+        return KINDS.get(fields["question_type"])  # of a matching question too
     if fields.get("cc_profile"):
         return PROFILES.get(fields["cc_profile"])
     lids, strs = item.findall(".//{*}response_lid"), item.findall(".//{*}response_str")
@@ -91,7 +101,7 @@ def _numeric(conditions, name):
 
     def value(tag):
         el = conditions[0].find(f".//{{*}}{tag}")
-        return None if el is None else Decimal((el.text or "").strip())
+        return None if el is None else _decimal((el.text or "").strip())
     try:
         exact = value("varequal")
         low = value("vargte") if value("vargte") is not None else value("vargt")
@@ -108,6 +118,13 @@ def _numeric(conditions, name):
     return q
 
 
+def _decimal(text):
+    d = Decimal(text)
+    if not d.is_finite() or d.adjusted() > 300:  # 1E+999999999 is one word in the file, and a billion digits as a number
+        raise InvalidOperation
+    return d
+
+
 def _number(d):
     return int(d) if d == d.to_integral_value() else float(d)
 
@@ -119,30 +136,27 @@ def _question(item, n):
     if title == "Question":  # what Canvas calls a question without a name
         title = ""
     qid = ours or slug(title) or f"q{n}"
-    name = title or qid
+    stem = _text(item.find("{*}presentation//{*}material"))
+    name = title or plain(stem)[:60] or qid  # the first words: nearly all questions in Canvas are just called "Question"
     kind = _kind(item, fields)
-    is_matching = fields.get("question_type") == "matching_question"
-    if kind is None and not is_matching:
-        raise CanvasQTIError(f"question {name!r}: {fields.get('question_type') or fields.get('cc_profile') or 'this kind of'} "
-                             "is not supported")
-    q = {"id": qid, "type": kind or "matching"}
+    if kind is None:
+        what = (fields.get("question_type") or fields.get("cc_profile") or "other").removesuffix("_question").replace("_", " ").replace("calculated", "formula")
+        raise CanvasQTIError(f"question {name!r}: {what} questions are not supported")
+    q = {"id": qid, "type": kind}
     if title and title != qid:
         q["title"] = title
-    presentation = item.find("{*}presentation")
-    q["stem"] = _text(next((m for m in presentation.iter() if m.tag.endswith("}material") or m.tag == "material"), None)
-                      if presentation is not None else None)
-    if not q["stem"]:
+    q["stem"] = stem
+    if not stem:
         raise CanvasQTIError(f"question {name!r}: no question text")
     try:
-        points = Decimal(fields.get("points_possible") or 1)
+        points = _decimal(item.get("points") or fields.get("points_possible") or 1)
     except InvalidOperation:
         points = Decimal(1)
-    if points > 0 and points != 1:
+    if points >= 0 and points != 1:
         q["points"] = _number(points)
 
     feedback = {f.get("ident"): _text(f) for f in item.iterfind("{*}itemfeedback")}
-    general = {k: feedback[i] for k, i in (("general", "general_fb"), ("correct", "correct_fb"), ("incorrect", "general_incorrect_fb"))
-               if feedback.get(i)}
+    general = {k: feedback[i] for i, k in GENERAL.items() if feedback.get(i)}
     if general:
         q["feedback"] = general
     rules = _right(item)
@@ -153,8 +167,7 @@ def _question(item, n):
         choices = []
         for i, label in enumerate(labels):
             cid = label.get("ident") or ""
-            own = cid.removeprefix(ident + "_") if ours and cid.startswith(ident + "_") else choice_id(i)
-            c = {"id": own, "text": _text(label), "correct": cid in right}
+            c = {"id": choice_id(i), "text": _text(label), "correct": cid in right}
             if feedback.get(f"{cid}_fb"):
                 c["feedback"] = feedback[f"{cid}_fb"]
             choices.append(c)
@@ -177,6 +190,10 @@ def _question(item, n):
         q.update(_numeric(rules, name))
     elif q["type"] == "matching":
         q.update(_matching(item, name))
+    if q["type"] in ("short_answer", "numerical"):  # comments that belong to one accepted answer
+        keep_notes(q, [((rule.findtext(".//{*}varequal") or "").strip() if "answers" in q else str(q["answer"]), 100, 0, feedback[ref])
+                       for rule in item.iterfind(".//{*}respcondition") for ref in (s.get("linkrefid") for s in rule.iterfind("{*}displayfeedback"))
+                       if ref not in GENERAL and feedback.get(ref)])
     return q
 
 
@@ -187,7 +204,7 @@ def _matching(item, name):
     pairs, options = [], {}
     for lid in item.iterfind(".//{*}response_lid"):
         for label in lid.iterfind(".//{*}response_label"):
-            options[label.get("ident")] = _text(label)
+            options[label.get("ident")] = _option(label)
         pairs.append((_text(lid.find("{*}material")), wanted.get(lid.get("ident"))))
     if len(pairs) < 2 or any(not prompt or not options.get(match) for prompt, match in pairs):
         raise CanvasQTIError(f"question {name!r}: a matching question needs at least two complete pairs")
@@ -200,30 +217,49 @@ def _matching(item, name):
 # ---------------------------------------------------------------- files
 
 def _documents(data):
-    """The QTI documents in an XML file or in a .zip / .imscc package."""
+    """The QTI documents in an XML file or in a .zip / .imscc package, the ids of the quizzes that shuffle their choices,
+    and the names of the damaged ones."""
     if not zipfile.is_zipfile(io.BytesIO(data)):
+        if data.startswith(b"PK"):
+            raise CanvasQTIError("the .zip file is damaged or incomplete; download or export it again")
         try:
-            return [ET.fromstring(data)]
-        except ET.ParseError as e:
-            raise CanvasQTIError(f"invalid XML: {e}") from None
-    roots = {}
+            return [ET.fromstring(data)], set(), []
+        except UNREADABLE as e:
+            raise CanvasQTIError(f"this is neither a .zip package nor a readable XML file ({e})") from None
+    roots, shuffled, broken = {}, set(), []
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             texts = [i for i in zf.infolist() if i.filename.lower().endswith((".xml", ".qti"))]
             if sum(i.file_size for i in texts) > MAX_UNPACKED:
                 raise CanvasQTIError(f"the package unpacks to more than {MAX_UNPACKED >> 20} MB of XML")
             for info in texts:
+                with zf.open(info) as f:  # zf.read() would unpack everything, however small the size that the package states
+                    xml = f.read(info.file_size)
                 try:
-                    root = ET.fromstring(zf.read(info))
-                except ET.ParseError:
+                    root = ET.fromstring(xml)
+                except UNREADABLE:
+                    if b"<questestinterop" in xml[:3000]:
+                        broken.append(info.filename)
                     continue
                 if root.tag.endswith("questestinterop"):
                     roots[info.filename] = root
+                elif (root.findtext("{*}shuffle_answers") or "").strip() == "true":  # assessment_meta.xml
+                    shuffled.add(root.get("identifier"))
     except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError) as e:  # damaged, or with a password
         raise CanvasQTIError(f"the .zip file cannot be opened: {e}") from None
     # a course export holds each quiz twice: a reduced version for other systems, and the full one
     full = {m[1] for name in roots if (m := re.fullmatch(r"non_cc_assessments/(.+)\.xml\.qti", name))}
-    return [root for name, root in roots.items() if name.split("/")[0] not in full]
+    return [root for name, root in roots.items() if name.split("/")[0] not in full], shuffled, broken
+
+
+def unread(data):
+    """What quizzes have and a bank has no place for: (groups that show only some of their questions, comments on single pairs)."""
+    quizzes = [r for r in _documents(data)[0] if r.find("{*}assessment") is not None]
+    groups = sum(int(n) < len(s.findall("{*}item")) for r in quizzes for s in r.iterfind(".//{*}section")
+                 if re.fullmatch(r"\d{1,9}", n := s.findtext(PICK + "/{*}selection_number") or ""))
+    pairs = sum(f.get("ident") not in GENERAL for r in quizzes for i in r.iterfind(".//{*}item")
+                if _fields(i).get("question_type") == "matching_question" for f in i.iterfind("{*}itemfeedback"))
+    return groups, pairs
 
 
 def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
@@ -234,15 +270,23 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
     """
     if isinstance(data, str):
         data = data.encode("utf-8")
-    roots = _documents(data)
+    roots, shuffled, broken = _documents(data)
+    if broken and not roots:
+        raise CanvasQTIError(f"the quiz in {broken[0]} is damaged; export it again")
     if not roots or not all(r.tag.endswith("questestinterop") for r in roots):
-        raise CanvasQTIError("no quiz found in this file")
+        raise CanvasQTIError("no Canvas quiz found in this file; in Canvas: Settings > Export Course Content > Quiz")
 
     def problem(message):
         if skipped is None:
             raise CanvasQTIError(message)
         skipped.append(message)
 
+    for name in broken:
+        problem(f"the quiz in {name} is damaged")
+    # Canvas also keeps every question of a quiz in a question bank, and a course export contains all banks
+    roots.sort(key=lambda root: root.find("{*}assessment") is None)
+    banks = {bank.get("ident") for root in roots for bank in root.iterfind("{*}objectbank")}
+    in_quiz = {}  # id of the copy in the bank -> what the quiz says, None if it cannot be read
     titles, questions, seen = [], [], set()
     for root in roots:
         quiz = root.find("{*}assessment")
@@ -251,14 +295,26 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
              if f.findtext("{*}fieldlabel") == "bank_title"), None)) or ""
         titles.append(name.strip())
         for section in root.iterfind(".//{*}section"):
-            if section.find("{*}selection_ordering/{*}selection/{*}sourcebank_ref") is not None:
+            for each in section.iterfind(PICK + "/{*}selection_extension/{*}points_per_item"):
+                for item in section.iterfind("{*}item"):
+                    item.set("points", each.text or "")  # a group says how much each of its questions is worth
+            bank = section.findtext(PICK + "/{*}sourcebank_ref")
+            if bank is not None and bank not in banks:
                 problem(f"{name}: the group {section.get('title') or ''!r} draws its questions from a question bank, "
                         "which a quiz export does not contain (export the course, or the bank)")
         for item in root.iterfind(".//{*}item"):
+            copy = item.get("ident") if quiz is None else _fields(item).get("assessment_question_identifierref")
             try:
-                q = _question(item, len(questions) + 1)
+                q, reason = _question(item, len(questions) + 1), ""
             except CanvasQTIError as e:
-                problem(str(e))
+                q, reason = None, str(e)
+            content = q and {k: v for k, v in q.items() if k not in ("id", "points")}
+            if quiz is None and copy in in_quiz and in_quiz[copy] == content:
+                continue
+            if copy:
+                in_quiz[copy] = content
+            if reason:
+                problem(f"{name.strip()}, {reason}" if len(roots) > 1 and name.strip() else reason)
                 continue
             base, i = q["id"], 2
             while q["id"] in seen:
@@ -267,6 +323,8 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
             if q["id"] != base and slug(item.get("title") or "") == base:
                 q.setdefault("title", item.get("title").strip())
             seen.add(q["id"])
+            if "choices" in q and quiz is not None and quiz.get("ident") in shuffled:
+                q["shuffle"] = True
             if len(roots) > 1 and name.strip():
                 q["tags"] = [name.strip()]
             questions.append(q)

@@ -4,10 +4,12 @@ import json
 import xml.etree.ElementTree as ET
 import zipfile
 
+import markdown
 import pytest
 
 from quizbridge.cli import main
 from quizbridge.files import dump, left_out, load, losses
+from quizbridge.gift import read_gift
 from quizbridge.item_analysis import ItemAnalysisError, analyse, read_responses
 from quizbridge.lms_results import read_canvas_student_analysis, read_moodle_responses
 from quizbridge.markup import plain, render
@@ -86,10 +88,14 @@ def test_backslash_parentheses_survive_markdown():
     b = bank(single("a", "b", stem=r"Solve \(x_1 = 2\)"))
     for ext in (".gift", ".xml", ".zip", ".qti.xml"):
         assert plain(load("a" + ext, dump(b, ext))["questions"][0]["stem"]) == r"Solve \(x_1 = 2\)"
+    in_gift = read_gift(dump(b, ".gift").decode())["questions"][0]["stem"]
+    in_xml = ET.fromstring(dump(b, ".xml")).findtext("question/questiontext/text")
+    for text in (in_gift, in_xml):  # Moodle has no formulas of its own in Markdown
+        assert markdown.markdown(text) == r"<p>Solve \(x_1 = 2\)</p>"
 
 
 def test_dollar_formulas_are_noted_for_moodle():
-    assert any("single $" in n for n in losses(bank(single("a", "b", stem=r"$\frac{1}{2}$")), ".xml"))
+    assert any("instead of $" in n for n in losses(bank(single("a", "b", stem=r"$\frac{1}{2}$")), ".xml"))
     assert not losses(bank(single("$5", "$6", stem="It costs $5 or US$ 6?")), ".xml")
 
 
@@ -154,7 +160,7 @@ def test_messages_say_which_question_and_what():
     assert validate_bank(bank(q)) == ["questions[0].choices: no correct answer is marked (question 'q7')"]
     for c in q["choices"]:
         del c["correct"]
-    assert any("'correct' is a required property" in m for m in validate_bank(bank(q)))
+    assert any("'correct' is missing" in m for m in validate_bank(bank(q)))
     assert not any("more than one" in m for m in validate_bank(bank(q)))
 
 
@@ -186,20 +192,51 @@ def test_one_bad_grade_costs_one_question():
     xml = f"<quiz>{question('1', '100')}{question('', '100')}{question('1,5', '100')}{question('1', '')}</quiz>".encode()
     skipped = []
     assert len(load("a.xml", xml, skipped)["questions"]) == 1 and len(skipped) == 3
-    with pytest.raises(ValueError, match="question 2: a grade or weight is not a number"):
+    with pytest.raises(ValueError, match="question 2 of the file, 'n': a grade or weight is not a number"):
         load("a.xml", xml)
 
 
 def test_what_a_bank_has_no_place_for_is_said():
     gift = b"$CATEGORY: a\n\n::q::? {=a ~b}\n\n$CATEGORY: b\n"
-    assert left_out("a.gift", gift) == ["2 categories in the file; a bank has no place for them"]
+    assert left_out("a.gift", gift) == ["categories are left out (2 in your file)"]
     xml = (b'<quiz><question type="category"><category><text>x</text></category></question><question type="numerical">'
            b'<hint format="html"><text>think</text></hint><hint format="html"><text></text></hint><units><unit><multiplier>1</multiplier></unit></units>'
            b'<partiallycorrectfeedback format="html"><text><![CDATA[half]]></text></partiallycorrectfeedback>'
            b'<responsetemplate format="html"><text></text></responsetemplate></question></quiz>')
-    assert [n.split(" in the")[0] for n in left_out("a.xml", xml)] == [
-        "1 categories", "1 hints", "1 units of numerical answers", "1 feedback texts for partly correct answers"]
-    assert left_out("a.zip", b"") == []
+    assert [n.split(" are left out (1 ")[0] for n in left_out("a.xml", xml)] == [
+        "categories", "hints", "units of numerical answers", "feedback texts for partly correct answers"]
+    assert left_out("a.json", b"{}") == left_out("a.zip", dump(bank(single("a", "b")), ".zip")) == []
+
+
+def test_a_file_converted_onto_itself_still_says_what_is_left_out(tmp_path, capsys):
+    (tmp_path / "a.gift").write_text("$CATEGORY: a\n\n::q::? {=a ~b}\n")
+    assert main(["convert", str(tmp_path / "a.gift"), str(tmp_path / "a.gift")]) == 0
+    assert "categories are left out (1 in your file)" in capsys.readouterr().err
+
+
+def test_questions_without_a_place_in_the_new_format_are_named_and_the_rest_is_written(tmp_path, capsys):
+    pairs = {"id": "m", "type": "matching", "stem": "?", "pairs": [{"prompt": "a", "match": "1"}, {"prompt": "b", "match": "2"}]}
+    (tmp_path / "b.json").write_bytes(dump(bank(pairs, single("a", "b")), ".json"))
+    command = ["convert", str(tmp_path / "b.json"), str(tmp_path / "b.md")]
+    assert main(command) == 1
+    assert "'m': text2qti has no matching questions (--skip-unsupported converts the rest)" in capsys.readouterr().err
+    assert main([*command, "--skip-unsupported"]) == 0
+    out, err = capsys.readouterr()
+    assert "skipped: question 'm': text2qti has no matching questions" in err and "1 question, 1 skipped" in out
+    assert len(load("b.md", (tmp_path / "b.md").read_bytes())["questions"]) == 1
+    (tmp_path / "b.json").write_bytes(dump(bank(pairs), ".json"))
+    assert main([*command, "--skip-unsupported"]) == 1  # nothing is left to write
+
+
+def test_a_question_that_holds_a_script_is_named():
+    for text, says in (("<script>alert(1)</script>", 1), ("<b onclick='x()'>a</b>", 1), ('<a href="javascript:x">a</a>', 1), ("if a < b and one = c", 0), ("the script on = off", 0)):
+        assert len([n for n in losses(bank({"id": "q", "type": "essay", "stem": text}), ".xml") if "script" in n]) == says, text
+
+
+def test_a_smaller_sign_is_not_a_tag():
+    assert plain("Is a &lt; b and c > d?") == "Is a < b and c > d?" and plain("x <3 y > z") == "x <3 y > z"
+    code = "<?php echo $name; ?>"  # but this is one: a browser would not show it
+    assert plain(code) == "" and plain(load("a.gift", ("Which? {=" + code.replace("=", "\\=") + " ~b}").encode())["questions"][0]["choices"][0]["text"]) == code
 
 
 def test_text2qti_files(tmp_path):

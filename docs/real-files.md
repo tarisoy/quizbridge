@@ -13,12 +13,16 @@ A question with pictures or other files counts only when, besides that, every fi
 |---|---:|---:|---:|---:|---:|
 | Moodle XML | 137 | 17,481 | 8,459 (48%) | 10,812 (62%) | 14,173 (81%) |
 | GIFT | 119 | 8,535 | 7,503 (88%) | 8,463 (99%) | 8,463 (99%) |
-| Canvas QTI 1.2 | 23 | 776 | 706 (91%) | 706 (91%) | 706 (91%) |
+| QTI 1.2 for Canvas, written by text2qti (13 files) or by one author's own script (10) | 23 | 776 | 706 (91%) | 706 (91%) | 706 (91%) |
 | text2qti Markdown | 13 | 140 | 140 (100%) | 140 (100%) | 140 (100%) |
 | **All** | **292** | **26,932** | **16,808 (62.4%)** | **20,121 (74.7%)** | **23,482 (87.2%)** |
 
 One repository holds 13,000 of the questions (100 variants of each) and another 6,205. The average of the 44 repositories, each
 counted once, went from 69.6% to 83.8% and, with pictures, 88.4%.
+
+None of these 23 QTI files was written by Canvas itself. On 2026-12-28 we read 25 packages that were, from 12 public
+repositories. They hold 174 different questions: 126 are read, and the other 48 are named with the reason: several blanks or
+drop-downs in one text (21), several accepted numbers (6), formulas (5), texts without a question (5), file uploads (4), others (7).
 
 ## What was in the way
 

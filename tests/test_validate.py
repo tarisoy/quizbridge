@@ -61,6 +61,10 @@ def test_unknown_and_misplaced_fields_are_rejected(bank):
     assert broken(bank, lambda b: question(b, "tf-water").update(choices=[]))
 
 
+def test_a_question_without_a_type_gives_one_message(bank):
+    assert len(broken(bank, lambda b: question(b, "sc-capital").pop("type"))) == 1
+
+
 def test_type_specific_constraints(bank):
     assert broken(bank, lambda b: question(b, "num-gravity").update(tolerance=-1))
     assert broken(bank, lambda b: question(b, "tf-water").update(answer="yes"))
@@ -71,7 +75,7 @@ def test_type_specific_constraints(bank):
 
 def test_duplicate_ids_are_rejected(bank):
     errors = broken(bank, lambda b: question(b, "tf-sun").update(id="tf-water"))
-    assert errors == ["questions: duplicate question id 'tf-water'"]
+    assert errors == ["questions: more than one question has the id 'tf-water'"]
 
     errors = broken(bank, lambda b: question(b, "mc-primes")["choices"][1].update(id="a"))
     assert errors == ["questions[5].choices: duplicate choice id 'a'"]

@@ -6,6 +6,7 @@ import pytest
 
 from quizbridge import validate_bank
 from quizbridge.cli import main
+from quizbridge.files import losses
 from quizbridge.gift import read_gift, write_gift
 from quizbridge.moodle_xml import MoodleXMLError, read_moodle_xml, write_moodle_xml
 
@@ -89,6 +90,29 @@ def test_id_numbers_with_spaces():
     assert validate_bank(bank) == [] and "T-F-1" in [q["id"] for q in bank["questions"]]
 
 
+def test_settings_of_moodle_are_kept():
+    def xml(kind, inner):
+        return (f'<quiz><question type="{kind}"><name><text>q</text></name><questiontext format="html"><text>What?</text></questiontext>{inner}'
+                '<answer fraction="100"><text>true</text></answer><answer fraction="0"><text>false</text></answer></question></quiz>')
+
+    def settings(text):
+        return read_moodle_xml(text)["questions"][0].get("metadata", {}).get("moodle")
+    usual = "<penalty>0.3333333</penalty><answernumbering>abc</answernumbering><showstandardinstruction>1</showstandardinstruction>"
+    assert settings(xml("multichoice", usual)) is None
+    changed = "<penalty>0.1000000</penalty><answernumbering>none</answernumbering><showstandardinstruction>0</showstandardinstruction><shownumcorrect/>"
+    kept = {"penalty": "0.1", "answernumbering": "none", "showstandardinstruction": "0", "shownumcorrect": "1"}
+    assert settings(xml("multichoice", changed)) == kept
+    bank = read_moodle_xml(xml("multichoice", changed))
+    assert read_moodle_xml(write_moodle_xml(bank)) == read_gift(write_gift(bank)) == bank
+    assert "settings of 1 question do not reach Moodle" in losses(bank, ".gift")[0] and losses(bank, ".xml") == losses(bank, ".zip") == []
+    essay = "<penalty>0</penalty><responseformat>plain</responseformat><responsefieldlines>5</responsefieldlines><maxbytes>0</maxbytes><minwordlimit></minwordlimit>"
+    assert settings(xml("essay", essay)) == {"responseformat": "plain", "responsefieldlines": "5"}
+    pairs = "".join(f"<subquestion><text>{p}</text><answer><text>x{p}</text></answer></subquestion>" for p in "ab")
+    assert settings(xml("matching", "<shuffleanswers>false</shuffleanswers>" + pairs)) == {"shuffleanswers": "0"}
+    assert settings(xml("truefalse", "<penalty>1.0000000</penalty>")) is None  # always so in Moodle, so it is written too
+    assert "<penalty>1</penalty>" in write_moodle_xml(read_moodle_xml(xml("truefalse", "")))
+
+
 def test_feedback_without_a_place_in_moodle_survives():
     fb = {"correct": "Yes -- well done.", "incorrect": "No."}
     bank = {"schema_version": "0.1", "title": "t", "questions": [
@@ -110,7 +134,7 @@ def test_half_right_choice_is_not_in_the_key():
 def test_several_numerical_answers_are_rejected_not_dropped():
     xml = ('<quiz><question type="numerical"><name><text>x</text></name><questiontext><text>?</text></questiontext>'
            '<answer fraction="100"><text>1</text></answer><answer fraction="100"><text>2</text></answer></question></quiz>')
-    with pytest.raises(MoodleXMLError, match="exactly one"):
+    with pytest.raises(MoodleXMLError, match="several or partly correct"):
         read_moodle_xml(xml)
 
 
@@ -122,7 +146,7 @@ def test_skip_unsupported(tmp_path, capsys):
     assert "--skip-unsupported" in capsys.readouterr().err and not dst.exists()
     assert main(["convert", str(src), str(dst), "--skip-unsupported"]) == 0
     captured = capsys.readouterr()
-    assert "7 questions, 1 skipped" in captured.out and "unsupported Moodle question type 'cloze'" in captured.err
+    assert "7 questions, 1 skipped" in captured.out and "question 8 of the file, 'x': questions of the type 'cloze'" in captured.err
 
 
 def test_cli_convert_xml(tmp_path):
@@ -163,10 +187,10 @@ def test_kept_weights_never_override_an_edited_key():
 def test_convert_says_when_weights_are_lost(tmp_path, capsys):
     (tmp_path / "bank.xml").write_text(WEIGHTS)
     assert main(["convert", str(tmp_path / "bank.xml"), str(tmp_path / "bank.md")]) == 0
-    assert "3 question(s) with partial credit" in capsys.readouterr().err
+    assert "answer weights of 3 questions are left out" in capsys.readouterr().err
 
 
 def test_convert_says_when_images_are_left_behind(tmp_path, capsys):
     (tmp_path / "bank.xml").write_text(WEIGHTS.replace("Pick two", '&lt;img src="@@PLUGINFILE@@/map.png"&gt;'))
     assert main(["convert", str(tmp_path / "bank.xml"), str(tmp_path / "bank.gift")]) == 0
-    assert "1 question(s) show pictures or other files that are not in the source file" in capsys.readouterr().err
+    assert "in 1 question a picture or another file is missing" in capsys.readouterr().err

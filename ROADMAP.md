@@ -20,6 +20,8 @@ Stars and downloads are not on this list.
 
 ## Next
 
+At present we only repair faults and texts. New formats and question types begin when people from outside have tried what is there; an issue with your file is the way to start that.
+
 1. People: teachers who try it with their own files. ([292 public files](docs/real-files.md) and a real Moodle are done; a live Canvas is not.)
 2. Pictures from Canvas files. (From Moodle XML they are carried over.)
 3. QTI 2.1 / 3.0 (Canvas New Quizzes, Inspera, TAO and national exam systems).

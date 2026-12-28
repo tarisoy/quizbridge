@@ -2,9 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- "Nothing is uploaded", kept by the browser itself: it refuses every address that is not in this list. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/pyodide/; connect-src 'self' https://cdn.jsdelivr.net/pyodide/; style-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/@fontsource/; font-src https://cdn.jsdelivr.net/npm/@fontsource/; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>quizbridge: move quiz questions between Moodle, Canvas and text</title>
-<meta name="description" content="Convert quiz questions between Moodle, Canvas, GIFT, Markdown and AI-written JSON, and check them for giveaways. Runs in your browser; the file stays on your computer.">
+<title>Convert Canvas quizzes to Moodle and Moodle quizzes to Canvas, free | quizbridge</title>
+<meta name="description" content="Free quiz converter: Canvas QTI (.zip, .imscc) to Moodle XML, Moodle XML or GIFT to Canvas, and questions from ChatGPT or another chatbot to both. No account; your file stays on your computer.">
+<link rel="canonical" href="https://tarisoy.github.io/quizbridge/">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible@5/400.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/atkinson-hyperlegible@5/700.css">
 <style>
@@ -21,15 +24,17 @@ a { color: var(--ink); }
 section { border-top: 3px solid var(--ink); padding: 1.25rem 0 2.25rem; margin-top: 1.5rem; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 3px solid var(--pencil); outline-offset: 2px; }
-button, .file { font: inherit; font-weight: 700; color: #fff; background: var(--ink); border: 2px solid var(--ink); border-radius: 2rem; padding: .55rem 1.35rem; cursor: pointer; display: inline-block; }
+button, .file { font: inherit; font-weight: 700; color: #fff; background: var(--ink); border: 2px solid var(--ink); border-radius: 2rem; padding: .55rem 1.35rem; margin: 0 .2rem .5rem 0; cursor: pointer; display: inline-block; }
 button.plain { background: none; color: var(--ink); }
 button:disabled { opacity: .5; cursor: default; }
 #drop { background: var(--band); border: 2px dashed var(--line); padding: 1.5rem 1.25rem; }
 #drop.over { border-color: var(--ink); border-style: solid; }
 #drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 #drop input:focus-visible + .file { outline: 3px solid var(--pencil); outline-offset: 2px; }
-#drop p:last-child { margin: .9rem 0 0; }
-textarea { width: 100%; min-height: 9rem; font: inherit; padding: .6rem; border: 2px solid var(--line); margin: .75rem 0; display: block; }
+#drop p:last-child { margin: .4rem 0 0; }
+textarea { width: 100%; min-height: 9rem; font: inherit; padding: .6rem; border: 2px solid var(--ink); margin: .75rem 0; display: block; }
+#pasted { margin-top: 1rem; }
+pre { font: inherit; margin: 0 0 .75rem 1rem; }
 #status { min-height: 1.5em; margin: .9rem 0 0; }
 .wrong { color: var(--red); font-weight: 700; }
 ul.remarks { color: var(--red); padding-left: 1.2rem; margin: 0 0 1rem; max-width: 70ch; }
@@ -55,6 +60,8 @@ fieldset input { appearance: none; flex: none; width: 1.45rem; height: 1.45rem; 
 fieldset input:checked { background: var(--pencil); border-color: var(--pencil); }
 fieldset b { min-width: 8rem; }
 footer { padding-bottom: 3rem; font-size: 1rem; }
+.b.on, fieldset input:checked { print-color-adjust: exact; }
+@media (forced-colors: active) { .b.on, fieldset input:checked { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; color: Canvas; } }
 @media (max-width: 40rem) {
   #sheet > li { grid-template-columns: 1.8rem 1fr; gap: 0 .6rem; }
   fieldset label { align-items: start; }
@@ -64,8 +71,8 @@ footer { padding-bottom: 3rem; font-size: 1rem; }
 </head>
 <body>
 <header>
-  <h1>Take your quiz questions with you</h1>
-  <p>Move them between Moodle, Canvas and plain text, or bring in questions a chatbot wrote. You see the answer key and anything that gives an answer away before you import.</p>
+  <h1>Convert quiz questions between Canvas and Moodle</h1>
+  <p>Take your questions with you: a Canvas quiz to Moodle, a Moodle question bank to Canvas, or questions that a chatbot wrote with <a href="https://github.com/tarisoy/quizbridge/blob/main/docs/ai-questions.md">our prompt</a> to either. Before you import them, you see the answer key, everything that does not fit, and anything that gives an answer away.</p>
   <p><strong>Your file stays on your computer.</strong> The conversion runs inside this page; nothing is uploaded.</p>
 </header>
 <main>
@@ -76,22 +83,26 @@ footer { padding-bottom: 3rem; font-size: 1rem; }
       <label class="file" for="file">Choose a file</label>
       <button type="button" class="plain" id="paste">Paste text</button>
       <button type="button" class="plain" id="example">Try an example</button>
-      <p>Or drop it here. Moodle: XML or GIFT export. Canvas: quiz export (.zip) or course export (.imscc).</p>
+      <p>Or drop it here. How to get the file: in Moodle, open the question bank and choose Export, then Moodle XML format. In Canvas, choose Settings, Export Course Content, then Quiz. From Word, copy the questions and use “Paste text”.</p>
     </div>
     <form id="pasted" hidden>
-      <label for="text">Paste questions as GIFT, text2qti Markdown, or the JSON from <a href="https://github.com/tarisoy/quizbridge/blob/main/docs/ai-questions.md">our chatbot prompt</a>:</label>
-      <textarea id="text" spellcheck="false"></textarea>
+      <label for="text">Paste your questions. They need numbers, letters, and a star before the right answer:</label>
+      <pre id="how">1. What is 7 x 8?
+a) 54
+*b) 56</pre>
+      <p>The answer of a chatbot to <a href="https://github.com/tarisoy/quizbridge/blob/main/docs/ai-questions.md">our prompt</a>, GIFT and text2qti Markdown work too.</p>
+      <textarea id="text" spellcheck="false" aria-describedby="how"></textarea>
       <button>Read this text</button>
     </form>
-    <p id="status" role="status">Getting ready (about 10 MB the first time)</p>
+    <p id="status" role="status">Loading the converter (about 10 MB, only the first time)</p>
   </section>
 
   <section id="check" hidden>
     <h2>2. Check them</h2>
-    <p id="summary"></p>
+    <p><span id="summary"></span> <a href="#save">Go to the download</a></p>
     <div id="skippedbox" hidden><p class="wrong">These could not be read and will be missing:</p><ul class="remarks" id="skipped"></ul></div>
     <ul class="remarks" id="general"></ul>
-    <p id="clean">No giveaways found. Whether each answer is <em>right</em> is for you to check: a filled circle is what the file calls correct.</p>
+    <p>A filled circle is what the file calls correct. <strong>Whether it is correct, you have to check yourself.</strong> <span id="clean">Nothing was found that would help a student to guess.</span></p>
     <ol id="sheet"></ol>
     <p><button type="button" class="plain" id="more" hidden>Show all questions</button></p>
   </section>
@@ -101,11 +112,11 @@ footer { padding-bottom: 3rem; font-size: 1rem; }
     <form id="target">
       <fieldset>
         <legend>Fill in one circle:</legend>
-        <label><input type="radio" name="to" value=".xml" checked><span><b>Moodle</b> XML file, keeps the most</span></label>
+        <label><input type="radio" name="to" value=".xml" checked><span><b>Moodle</b> XML file, with pictures and points</span></label>
         <label><input type="radio" name="to" value=".zip"><span><b>Canvas</b> quiz package (.zip) for Classic Quizzes</span></label>
-        <label><input type="radio" name="to" value=".gift"><span><b>GIFT</b> text you can edit, for Moodle and others</span></label>
-        <label><input type="radio" name="to" value=".md"><span><b>Markdown</b> text2qti format</span></label>
-        <label><input type="radio" name="to" value=".json"><span><b>JSON</b> every detail, for programs and archives</span></label>
+        <label><input type="radio" name="to" value=".gift"><span><b>GIFT</b> text you can edit, for Moodle; without pictures and points</span></label>
+        <label><input type="radio" name="to" value=".md"><span><b>Markdown</b> text you can edit, for the program text2qti</span></label>
+        <label><input type="radio" name="to" value=".json"><span><b>JSON</b> to keep: this page can turn it into the other formats later</span></label>
       </fieldset>
       <button id="download">Download</button>
     </form>
@@ -113,16 +124,17 @@ footer { padding-bottom: 3rem; font-size: 1rem; }
   </section>
 </main>
 <footer>
-  <p>Tried on 292 real files: 87% of the questions came through intact. Pictures in Moodle XML come along to Moodle and Canvas. Pictures in Canvas files and cloze questions do not come through yet; the page tells you when a file has them. Tested with a real Moodle, but not yet with a real Canvas, so import into a test course first. If a file does not work, <a href="https://github.com/tarisoy/quizbridge/issues">tell us</a>, with the names and answers of students removed.</p>
+  <p>Tried on 292 real files: 87% of the questions came through intact. Pictures in Moodle XML come along to Moodle and Canvas. Pictures in Canvas files and cloze questions (texts with gaps) do not come through yet; the page tells you when a file has them. Tested with a real Moodle, but not yet with a real Canvas, so import into a test course first. If a file does not work, <a href="https://github.com/tarisoy/quizbridge/issues">tell us</a>, with the names and answers of students removed.</p>
   <p>quizbridge is free and open source (MIT). <a href="https://github.com/tarisoy/quizbridge">Source code and command line version</a></p>
 </footer>
 
 <script type="text/python" id="glue">
 import json
+import re
 from collections import Counter
 
 from quizbridge.files import dump, left_out, load, losses
-from quizbridge.gift import choice_id, slug
+from quizbridge.gift import choice_id
 from quizbridge.review import plain, review_bank
 from quizbridge.validate import validate_bank
 
@@ -131,18 +143,24 @@ NAMES = {"single_choice": "single choice", "multiple_choice": "multiple choice",
 bank, dropped = None, []
 
 
+def words(text):
+    """A text as the page shows it; pictures are named, not drawn."""
+    return (plain(text) + " [picture]" * bool(re.search(r"<img\b|!\[", text))).strip() or text
+
+
 def row(q):
     if "choices" in q:
-        key = {"options": [[c["id"].upper(), c["correct"], plain(c["text"]) or c["text"]] for c in q["choices"]]}
+        key = {"options": [[c["id"].upper(), c["correct"], words(c["text"])] for c in q["choices"]]}
     elif q["type"] == "true_false":
         key = {"options": [["T", q["answer"], "True"], ["F", not q["answer"], "False"]]}
     elif q["type"] == "numerical":
         key = {"lines": ["Answer: " + str(q["answer"]) + (f" ± {q['tolerance']}" if q.get("tolerance") else "")]}
     elif "pairs" in q:
-        key = {"lines": [f"{plain(p['prompt']) or p['prompt']} → {plain(p['match']) or p['match']}" for p in q["pairs"]]}
+        key = {"lines": [f"{words(p['prompt'])} → {words(p['match'])}" for p in q["pairs"]]}
     else:
         key = {"lines": ["Accepted: " + " / ".join(q["answers"]) if "answers" in q else "Graded by you"]}
-    return {"id": q["id"], "stem": plain(q["stem"]) or q.get("title", q["id"]), **key}
+    lost = ["a picture or file of this question stays in Canvas; add it again after the import"] if "IMS-CC-FILEBASE" in json.dumps(q) else []
+    return {"id": q["id"], "stem": words(q["stem"]), "lost": lost, **key}
 
 
 def open_file(name, data):
@@ -151,11 +169,11 @@ def open_file(name, data):
     data = bytes(data.to_py())
     try:
         found = load(name, data, skipped)
-        errors = ["none of the questions could be read"] if isinstance(found, dict) and found.get("questions") == [] else validate_bank(found)
+        errors = ["none of the questions could be read; a text looks like this, each on its own line: 1. Question a) wrong *b) right"] if isinstance(found, dict) and found.get("questions") == [] else validate_bank(found)
     except ValueError as e:
         errors = [str(e)]
     if errors:
-        return json.dumps({"errors": errors[:10], "skipped": skipped})
+        return json.dumps({"errors": errors, "skipped": skipped, "chat": b"stem" in data})
     bank, dropped = found, left_out(name, data)
     # the remarks name choices by letter, so give them the letters that the page shows
     shown = {**bank, "questions": [{**q, "choices": [{**c, "id": choice_id(i)} for i, c in enumerate(q["choices"])]} if "choices" in q else q
@@ -171,26 +189,28 @@ def open_file(name, data):
         "title": bank["title"], "types": types.most_common(), "skipped": skipped,
         "general": [f"{f['message']} (questions {', '.join(str(number[i]) for i in f['questions'])})"
                     for f in review if len(f["questions"]) > 1],
-        "rows": [{**row(q), "remarks": single.get(q["id"], [])} for q in shown["questions"]]})
+        "rows": [{**(found := row(q)), "remarks": single.get(q["id"], []) + found["lost"]} for q in shown["questions"]]})
 
 
 def save(ext):
+    left = []
     try:
-        data = dump(bank, ext)
-    except ValueError as e:
+        data = dump(bank, ext, left)
+    except Exception as e:  # whatever it is, the button must answer
         return json.dumps({"error": str(e)}), None
-    return json.dumps({"name": (slug(bank["title"]) or "quiz") + ext, "losses": dropped + losses(bank, ext)}), data
+    return json.dumps({"name": (re.sub(r'[\\/:*?"<>|\s]+', "-", bank["title"]).strip("-.") or "quiz") + ext, "losses": [m + "; it is not in the file" for m in left] + dropped + losses(bank, ext)}), data
 </script>
 
 <script type="module">
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
 const NEXT = {
-  ".xml": "In Moodle: Question bank, Import, Moodle XML format.",
-  ".zip": "In Canvas: Settings, Import Course Content, QTI .zip file. The quiz arrives unpublished.",
-  ".gift": "In Moodle: Question bank, Import, GIFT format. You can edit the file with any text editor.",
-  ".md": "Edit it as text, then open it here again or use text2qti.",
+  ".xml": "In Moodle, open the question bank and choose Import, then Moodle XML format. The questions are then in the question bank; from there you add them to a quiz.",
+  ".zip": "In Canvas, choose Settings, Import Course Content, then QTI .zip file. You then find the quiz under Quizzes, not yet published.",
+  ".gift": "In Moodle, open the question bank and choose Import, then GIFT format. You can change the file in any text editor.",
+  ".md": "You can change it in any text editor, then open it here again or use text2qti.",
   ".json": "Open it here again whenever you need another format.",
 };
+const PASTED = "pasted.txt";
 const $ = (id) => document.getElementById(id);
 const say = (text, wrong) => { $("status").textContent = text; $("status").className = wrong ? "wrong" : ""; };
 const list = (el, items) => el.replaceChildren(...items.map((t) => Object.assign(document.createElement("li"), { textContent: t })));
@@ -207,27 +227,31 @@ const ready = (async () => {
   py.runPython($("glue").textContent);
   return py;
 })();
-ready.then(() => { if ($("check").hidden) say("Ready."); document.body.dataset.ready = "1"; },
-           (e) => { console.error(e); say("The converter could not be loaded. Check your connection, or whether your network blocks cdn.jsdelivr.net, then reload the page.", true); });
+const failed = () => say("The converter could not be loaded. Check your connection, or whether your network blocks cdn.jsdelivr.net, then reload the page.", true);
+ready.then(() => { if ($("check").hidden) say("Ready."); document.body.dataset.ready = "1"; }, (e) => { console.error(e); failed(); });
 
 async function open(name, bytes) {
-  say("Reading " + name);
+  const what = name === PASTED ? "your text" : name;
+  say(document.body.dataset.ready ? "Reading " + what : `Getting ready (about 10 MB the first time), then reading ${what}`);
   $("check").hidden = $("save").hidden = true;  // the questions of the last file are no longer the ones to download
   let py, r;
-  try { py = await ready; } catch { return; }  // already reported
+  try { py = await ready; } catch { return failed(); }
+  say("Reading " + what);
+  await new Promise((shown) => setTimeout(shown, 50));  // the page stands still while it reads, so let it show this first
   try {
     r = JSON.parse(py.globals.get("open_file")(name, bytes));
   } catch (e) {
     console.error(e);
-    return say(name + " could not be read.", true);
+    return say("Could not read " + what, true);
   }
   $("done").replaceChildren();
   $("check").hidden = $("save").hidden = Boolean(r.errors);
   if (r.errors) {
-    say(name + ": " + r.errors.concat(r.skipped).slice(0, 10).join("; "), true);
+    const all = r.errors.concat(r.skipped), more = all.length > 10 ? `; and ${all.length - 10} more` : "";
+    say(`Could not read ${what}: ${all.slice(0, 10).join("; ")}${more}` + (r.chat ? ". If a chatbot wrote it, paste this message into the chat and ask for a corrected version." : ""), true);
     return;
   }
-  say("Read " + name + ".");
+  say(`Read ${what}: ${r.rows.length} question${r.rows.length === 1 ? "" : "s"}, shown below.`);
   $("summary").textContent = `${r.rows.length} question${r.rows.length === 1 ? "" : "s"} in "${r.title}": ` + r.types.map(([t, n]) => `${n} ${t}`).join(", ") + ".";
   $("skippedbox").hidden = !r.skipped.length;
   list($("skipped"), r.skipped);
@@ -264,7 +288,7 @@ $("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("ove
 $("drop").ondragleave = () => $("drop").classList.remove("over");
 $("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); openFile(e.dataTransfer.files[0]); };
 $("paste").onclick = () => { $("pasted").hidden = false; $("text").focus(); };
-$("pasted").onsubmit = (e) => { e.preventDefault(); if ($("text").value.trim()) open("pasted.txt", new TextEncoder().encode($("text").value)); };
+$("pasted").onsubmit = (e) => { e.preventDefault(); if ($("text").value.trim()) open(PASTED, new TextEncoder().encode($("text").value)); };
 $("example").onclick = async () => open("ai-draft.json", new Uint8Array(await (await fetch("ai-draft.json")).arrayBuffer()));
 
 $("target").onsubmit = async (e) => {
@@ -278,7 +302,7 @@ $("target").onsubmit = async (e) => {
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([data])), download: r.name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-  $("done").replaceChildren(p(`Downloaded ${r.name}. ${NEXT[ext]}`), ...r.losses.map((t) => p("Not in the file: " + t + ".", "wrong")));
+  $("done").replaceChildren(p(`Downloaded ${r.name}. ${NEXT[ext]}`), ...r.losses.map((t) => p(t[0].toUpperCase() + t.slice(1) + ".", "wrong")));
 };
 </script>
 </body>

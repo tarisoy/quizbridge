@@ -63,9 +63,11 @@ def main(site, shots=None):
             assert download.value.suggested_filename.endswith(ext), download.value.suggested_filename
             assert len(load("x" + ext, Path(download.value.path()).read_bytes())["questions"]) == 20, ext
             expect(page.locator("#done")).to_contain_text("Downloaded")
-        page.locator("input[value='.md']").check()  # has no matching questions
-        page.get_by_role("button", name="Download").click()
-        expect(page.locator("#done .wrong")).to_contain_text("matching")
+        page.locator("input[value='.md']").check()  # has no matching questions, so the page names what it leaves out
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Download").click()
+        assert len(load("x.md", Path(download.value.path()).read_bytes())["questions"]) == 18
+        expect(page.locator("#done .wrong").first).to_contain_text("text2qti has no matching questions; it is not in the file")
         shot("sample")
 
         # a picture goes along to Canvas; GIFT has no place for it, and the page says so
@@ -80,7 +82,7 @@ def main(site, shots=None):
             data = Path(download.value.path()).read_bytes()
             assert (b"images/dot.gif" in data) == there, ext
             expect(page.locator("#done .wrong")).to_have_count(0 if there else 1)
-        expect(page.locator("#done")).to_contain_text("1 question(s) with pictures or other files; .gift has no place for them")
+        expect(page.locator("#done")).to_contain_text("The pictures and other files of 1 question are left out")
 
         # pasted text, one broken question among good ones, and a mistake
         page.get_by_role("button", name="Paste text").click()
@@ -100,7 +102,7 @@ def main(site, shots=None):
         shot("arabic")
         page.locator("#text").fill("What? {=a")
         page.get_by_role("button", name="Read this text").click()
-        expect(page.locator("#status.wrong")).to_be_visible()
+        expect(page.locator("#status.wrong")).to_contain_text("Could not read your text")
         expect(page.locator("#save")).to_be_hidden()
         page.set_viewport_size({"width": 390, "height": 800})
         page.get_by_role("button", name="Try an example").click()

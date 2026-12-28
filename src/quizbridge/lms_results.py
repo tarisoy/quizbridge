@@ -17,7 +17,7 @@ def _squash(text):
 
 
 def _untag(text):
-    return html.unescape(re.sub(r"<[^>]+>", " ", text))
+    return html.unescape(re.sub(r"<[a-zA-Z/!?][^>]*>", " ", text))  # not "a < b and c > d"
 
 
 @cache
@@ -145,12 +145,15 @@ def read_canvas_student_analysis(path, bank):
         if sid not in latest or attempt >= latest[sid][0]:
             latest[sid] = (attempt, row)
 
+    pairs = [p for p in pairs if any(row[p[0]].strip() or row[p[0] + 1].strip() for _, row in latest.values())]
     table = [(sid, [_canvas_cell(q, row[i].strip(), row[i + 1].strip(), possible, sid) for i, q, possible in pairs])
              for sid, (_, row) in latest.items()]
     return [q["id"] for _, q, _ in pairs], table, notes
 
 
 def _canvas_cell(q, answer, earned, possible, sid):
+    if not answer and not earned:
+        return None  # not in this student's quiz: a question group draws at random
     t = q["type"]
     if t in ("matching", "essay"):  # use the points Canvas awarded
         if not earned or (not answer and _points(earned) == 0):
@@ -237,8 +240,11 @@ def read_moodle_responses(path, bank):
             raise ItemAnalysisError(f"response {slot} has no matching question: the bank has {len(by_position)}")
         return by_position[slot - 1]
 
+    # the report can list students who never took the quiz: no grade ("Grade/10.00") and no response
+    grade = next((i for i, h in enumerate(header) if re.search(r"/\s*\d", h)), None)
+    took = [row for row in body if grade is None or row[grade].strip() != "-" or any(row[c["response"]].strip() != "-" for c in slots.values())]
     students, skipped = {}, set()
-    for row in body:
+    for row in took:
         sid = row[id_col] if id_col is not None else " ".join(row[:2])
         cells = {}
         for slot, cols in slots.items():
@@ -254,7 +260,9 @@ def read_moodle_responses(path, bank):
     seen = [q["id"] for q in bank["questions"] if any(q["id"] in c for c in students.values())]
     notes = ([f"essay questions left out (no score in this report): {', '.join(sorted(skipped))}"]
              if skipped else [])
-    return seen, [(sid, [c.get(qid, "") for qid in seen]) for sid, c in students.items()], notes
+    if len(took) < len(body):
+        notes.append(f"{len(body) - len(took)} students without a grade and without an answer are not counted")
+    return seen, [(sid, [c.get(qid) for qid in seen]) for sid, c in students.items()], notes  # None: random questions
 
 
 def _moodle_cell(q, answer, sid, right=None):
@@ -272,8 +280,8 @@ def _moodle_cell(q, answer, sid, right=None):
             return str(q["answer"] if answer == right else not q["answer"]).lower()
         raise ItemAnalysisError(f"{q['id']}: cannot tell whether {answer!r} means true or false; "
                                 "export the report with 'Right answer' shown")
-    if t == "numerical":
-        m = re.match(r"[-+\u2212]?[\d.,]*\d(?:[eE][-+]?\d+)?", answer)  # drop a unit after the number
+    if t == "numerical":  # Moodle reads 12 500 and 6.02 x 10^23; drop a unit after the number
+        m = re.match(r"[-+\u2212]?(?:\d{1,3}(?:\s\d{3})+\b|[\d.,]*\d)(?:[.,]\d+)?(?:(?:[eE]|\s*[x*×]\s*10(?:\^|\*\*))\s*[-+\u2212]?\d+)?", answer)
         return m.group(0) if m else answer
     if t == "matching":
         key = {(_norm(_shown(p["prompt"])), _norm(p["match"])) for p in q["pairs"]}

@@ -26,14 +26,14 @@ class ItemAnalysisError(ValueError):
 
 
 def number_readings(text):
-    """Every way a typed number can be meant: 3,14 is 3.14; 1,234 is 1.234 or 1234; 1.234,5 is 1234.5."""
-    s = re.sub(r"\s", "", text).replace("\u2212", "-")
+    """Every way a typed number can be meant: 3,14 is 3.14; 1,234 is 1.234 or 1234; 1.234,5 is 1234.5; 6x10^23 is 6e23."""
+    s = re.sub(r"[x*×]10(\^|\*\*)", "e", re.sub(r"\s", "", text).replace("\u2212", "-"))
     forms = [s]
     if s.count(",") == 1:
         forms.append(s.replace(".", "").replace(",", ".") if s.find(".") < s.find(",") else s.replace(",", ""))
     if re.fullmatch(r"[-+]?\d{1,3}(,\d{3})+(\.\d+)?", s):
         forms.append(s.replace(",", ""))
-    number = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
+    number = re.compile(r"[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?")
     return [float(f) for f in dict.fromkeys(forms) if number.fullmatch(f)]
 
 
@@ -93,7 +93,13 @@ def _top_group(totals, size):
 
 def _var(xs):
     m = _mean(xs)
-    return sum((x - m) ** 2 for x in xs) / len(xs)  # population variance, so alpha equals KR-20
+    var = sum((x - m) ** 2 for x in xs) / len(xs)  # population variance, so alpha equals KR-20
+    return var if var > 1e-12 else 0.0  # the mean of three times 0.1 is not exactly 0.1
+
+
+def _exact(x):
+    """-9e-17 is 0, and 0.19999999999999998 is 0.2: the flags compare with such limits."""
+    return round(x, 9) + 0.0
 
 
 def _corr(xs, ys):
@@ -101,14 +107,15 @@ def _corr(xs, ys):
     if sx == 0 or sy == 0:
         return None  # undefined when everyone scores the same
     mx, my = _mean(xs), _mean(ys)
-    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (len(xs) * sx * sy)
+    return _exact(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (len(xs) * sx * sy))
 
 
 def _alpha(columns):
     k = len(columns)
-    totals = [sum(row) for row in zip(*columns)]
-    var_total = _var(totals)
-    if k < 2 or var_total == 0:
+    if k < 2:
+        return None
+    var_total = _var([sum(row) for row in zip(*columns)])
+    if var_total == 0:
         return None
     return k / (k - 1) * (1 - sum(_var(c) for c in columns) / var_total)
 
@@ -122,6 +129,7 @@ class ItemStats:
     upper_lower: float | None         # p(upper 27%) - p(lower 27%)
     alpha_if_deleted: float | None
     omitted: int
+    students: int                     # fewer than all when the quiz draws its questions at random
     options: list = field(default_factory=list)  # choice questions: per-option shares
     flags: list = field(default_factory=list)
 
@@ -130,18 +138,17 @@ class ItemStats:
 class TestStats:
     students: int
     items: int
-    mean: float
-    sd: float
+    mean: float | None
+    sd: float | None
     alpha: float | None
     sem: float | None
     item_stats: list
 
 
 def read_responses(path):
-    rows = read_table(path)
+    rows = [r for r in read_table(path) if any(c.strip() for c in r)]  # spreadsheets leave rows of empty cells at the end
     if len(rows) < 2:
         raise ItemAnalysisError("responses file needs a header row and at least one student")
-    rows = [r for r in rows if any(c.strip() for c in r)]  # spreadsheets leave rows of empty cells at the end
     width = max((i for i, h in enumerate(rows[0], 1) if h.strip() or any(c.strip() for r in rows[1:] for c in r[i - 1:i])), default=0)
     header, body = rows[0][:width], [r[:width] for r in rows[1:]]
     if len(header) < 2:
@@ -150,45 +157,47 @@ def read_responses(path):
 
 
 def analyse(bank, columns, rows):
+    """Rows are (student id, cells); a cell is None when the student did not get this question."""
     questions = {q["id"]: q for q in bank["questions"]}
     unknown = [c for c in columns if c not in questions]
     if unknown:
         raise ItemAnalysisError(f"response columns not in the bank: {', '.join(unknown)}")
     if len(set(columns)) < len(columns):
         raise ItemAnalysisError("a question appears in more than one response column")
+    if not columns:
+        raise ItemAnalysisError("the table has no question that can be analysed")
     if len(rows) < 2:
         raise ItemAnalysisError("need responses from at least 2 students")
 
     qs = [questions[c] for c in columns]
-    cells = [[r[1][j] for r in rows] for j in range(len(qs))]
+    cells = [[r[1][j] for r in rows if r[1][j] is not None] for j in range(len(qs))]
     scores = [[score(q, cell) for cell in col] for q, col in zip(qs, cells)]
-    totals = [sum(s) for s in zip(*scores)]
     n = len(rows)
+    common = [s for s in scores if len(s) == n]  # totals of students with different questions cannot be compared
 
-    totals = [round(t, 9) for t in totals]  # 0.1 + 0.2 and 0.3 are the same total
+    totals = [round(sum(s[i] for s in common), 9) for i in range(n)]  # 0.1 + 0.2 and 0.3 are the same total
     g = max(1, round(GROUP_SHARE * n))
     upper, lower = _top_group(totals, g), _top_group([-t for t in totals], g)
 
     items = []
     for j, q in enumerate(qs):
-        s = scores[j]
-        rest = [t - x for t, x in zip(totals, s)]
-        others = scores[:j] + scores[j + 1:]
+        s, all_had_it = scores[j], len(scores[j]) == n
+        others = [c for c in common if c is not s]
         st = ItemStats(
-            id=q["id"], type=q["type"], difficulty=_mean(s),
-            discrimination=_corr(s, rest),
-            upper_lower=(_mean(s, upper) - _mean(s, lower)) if n >= 4 else None,
-            alpha_if_deleted=_alpha(others) if len(others) >= 2 else None,
+            id=q["id"], type=q["type"], difficulty=_exact(_mean(s)), students=len(s),
+            discrimination=_corr(s, [t - x for t, x in zip(totals, s)]) if all_had_it else None,
+            upper_lower=_exact(_mean(s, upper) - _mean(s, lower)) if n >= 4 and all_had_it else None,
+            alpha_if_deleted=_alpha(others) if len(others) >= 2 and all_had_it else None,
             omitted=sum(1 for c in cells[j] if not c.strip()),
         )
         if q["type"] in ("single_choice", "multiple_choice"):
-            st.options = _options(q, cells[j], upper, lower)
-        st.flags = _flags(st)
+            st.options = _options(q, cells[j], upper if all_had_it else None, lower)
+        st.flags = [f"only {len(s)} students had it"] * (not all_had_it) + _flags(st)
         items.append(st)
 
-    alpha = _alpha(scores)
-    sd = math.sqrt(_var(totals))
-    return TestStats(students=n, items=len(qs), mean=_mean(totals), sd=sd, alpha=alpha,
+    alpha = _alpha(common)
+    sd = math.sqrt(_var(totals)) if common else None
+    return TestStats(students=n, items=len(qs), mean=_mean(totals) if common else None, sd=sd, alpha=alpha,
                      sem=sd * math.sqrt(1 - alpha) if alpha is not None and alpha <= 1 else None,
                      item_stats=items)
 
@@ -200,8 +209,8 @@ def _options(q, cells, upper, lower):
         out.append({
             "id": c["id"], "correct": c["correct"],
             "all": _mean(picked),
-            "upper": _mean(picked, upper),
-            "lower": _mean(picked, lower),
+            "upper": _mean(picked, upper) if upper else None,
+            "lower": _mean(picked, lower) if upper else None,
         })
     return out
 
@@ -220,23 +229,26 @@ def _flags(st):
     for o in st.options:
         if not o["correct"] and o["all"] == 0:
             flags.append(f"distractor {o['id']} chosen by nobody")
-        elif not o["correct"] and o["upper"] > o["lower"] + 1e-9:
+        elif not o["correct"] and o["upper"] is not None and o["upper"] > o["lower"] + 1e-9:
             flags.append(f"distractor {o['id']} attracts the upper group more than the lower")
     return flags
 
 
-def _f(x, digits=2):
-    return "–" if x is None else f"{x:.{digits}f}"
+def _f(x, form=".2f"):
+    return "–" if x is None else format(x, form)
 
 
 def report_markdown(stats):
+    common = sum(it.students == stats.students for it in stats.item_stats)
     lines = [
         "# Item analysis", "",
-        f"{stats.students} students, {stats.items} items. Mean total {stats.mean:.2f} (SD {stats.sd:.2f}). "
+        f"{stats.students} students, {stats.items} items. Mean total {_f(stats.mean)} (SD {_f(stats.sd)}). "
         f"Cronbach's alpha (KR-20 for 0/1 items) {_f(stats.alpha)}, standard error of measurement {_f(stats.sem)}.",
         "",
         *([f"Only {stats.students} students: these figures can change a lot with another group. Read them as hints.", ""]
           if stats.students < SMALL_SAMPLE else []),
+        *(["Not every student had the same questions. The totals, alpha, r and D use only questions that all students had "
+           f"({common} of {stats.items}).", ""] if common < stats.items else []),
         "| Item | Type | p | r (corrected) | D (27%) | Alpha if deleted | Omitted | Flags |",
         "|---|---|---:|---:|---:|---:|---:|---|",
     ]
@@ -250,7 +262,7 @@ def report_markdown(stats):
         for it in choice_items:
             for o in it.options:
                 lines.append(f"| `{it.id}` | {o['id']} | {'✓' if o['correct'] else ''} | "
-                             f"{o['all']:.0%} | {o['upper']:.0%} | {o['lower']:.0%} |")
+                             f"{o['all']:.0%} | {_f(o['upper'], '.0%')} | {_f(o['lower'], '.0%')} |")
     lines += ["", "p: share correct. r: correlation of the item with the rest of the test. "
               "D: p in the top 27% minus p in the bottom 27%. Flags are rules of thumb, not verdicts."]
     return "\n".join(lines) + "\n"

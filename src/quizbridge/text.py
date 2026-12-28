@@ -33,4 +33,7 @@ def read_table(path):
     """The rows of a CSV file. Excel separates with ; where the decimal sign is a comma, and with tabs in "Unicode text"."""
     with open(path, "rb") as f:
         text = decode(f.read())
-    return max((list(csv.reader(io.StringIO(text, newline=""), delimiter=d)) for d in ",;\t"), key=lambda rows: len(rows[0]) if rows else 0)
+    try:
+        return max((list(csv.reader(io.StringIO(text, newline=""), delimiter=d)) for d in ",;\t"), key=lambda rows: len(rows[0]) if rows else 0)
+    except csv.Error as e:
+        raise ValueError(f"the table cannot be read ({e}); is a quotation mark missing?") from None

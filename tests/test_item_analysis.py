@@ -1,5 +1,6 @@
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,12 @@ def test_upper_lower_groups(data):
     assert sum(o["all"] for o in opts.values()) == pytest.approx(1.0)  # every student picked one option
 
 
+def test_d_compares_the_best_students_with_the_weakest():
+    bank = {"questions": [{"id": f"q{k}", "type": "true_false", "stem": "?", "answer": True} for k in range(5)]}
+    rows = [(str(n), ["true"] * n + ["false"] * (5 - n)) for n in range(6)]  # 0 to 5 right, so groups of two without ties
+    assert [it.upper_lower for it in analyse(bank, [q["id"] for q in bank["questions"]], rows).item_stats] == [0.5, 1, 1, 1, 0.5]
+
+
 def test_wrong_answer_key_is_flagged(data):
     columns, rows, _ = data
     bank = copy.deepcopy(BANK)
@@ -121,6 +128,18 @@ def test_errors():
         analyse(BANK, ["nope"], [("s1", ["a"]), ("s2", ["b"])])
     with pytest.raises(ItemAnalysisError, match="at least 2"):
         analyse(BANK, ["sc-capital"], [("s1", ["b"])])
+
+
+def test_the_table_in_the_readme_is_what_analyze_prints(data):
+    rows = re.findall(r"^(?:40 students|\| `sc-).*", (ROOT / "README.md").read_text("utf-8"), re.M)
+    assert len(rows) == 3 and set(rows) <= set(report_markdown(data[2]).splitlines())
+
+
+def test_alpha_if_deleted_is_alpha_without_the_item(data):
+    columns, rows, stats = data
+    for j, it in enumerate(stats.item_stats):
+        rest = analyse(BANK, columns[:j] + columns[j + 1:], [(sid, cells[:j] + cells[j + 1:]) for sid, cells in rows])
+        assert it.alpha_if_deleted == pytest.approx(rest.alpha)
 
 
 def test_report_and_cli(tmp_path, capsys, data):
@@ -265,6 +284,46 @@ def test_moodle_responses_report():
     assert table["cy@example.org"] == [""] * 5                              # "-" = no response
     stats = analyse(BANK, columns, rows)
     assert {it.id: it.omitted for it in stats.item_stats}["sc-capital"] == 1
+
+
+def test_random_questions_are_not_wrong_answers(tmp_path):
+    """Every student had two of three questions, or two of three and a common one. A question somebody never saw says nothing."""
+    from quizbridge.lms_results import read_canvas_student_analysis, read_moodle_responses
+    bank = {"questions": [{"id": i, "type": "single_choice", "stem": f"Question {i}?", "choices": [
+        {"id": "a", "text": "yes", "correct": True}, {"id": "b", "text": "no", "correct": False}]} for i in ("x", "y", "z", "all")]}
+    quizzes = [{"x": "yes", "y": "no"}, {"x": "yes", "z": "yes"}, {"y": "no", "z": ""}, {"x": "no", "y": "yes"}]
+    canvas = "name,id," + ",".join(f"{n}: Question {i}?,1.0" for n, i in enumerate(("x", "y", "z", "all"))) + ",score\n"
+    moodle = "Email address,Grade/3.00,Question 1,Response 1,Question 2,Response 2,Question 3,Response 3\n"
+    for n, drawn in enumerate(quizzes):
+        answers = {**drawn, "all": "yes" if n % 2 else "no"}
+        canvas += f"A,{n}," + ",".join(f"{answers[i]},{int(answers[i] == 'yes')}" if i in answers else "," for i in ("x", "y", "z", "all")) + ",1\n"
+        moodle += f"s{n}@x.org,1.00," + ",".join(f"Question {i}?,{a or '-'}" for i, a in answers.items()) + "\n"
+    moodle += "never@x.org,-,-,-,-,-,-,-\n"
+    for text, read in ((canvas, read_canvas_student_analysis), (moodle, read_moodle_responses)):
+        (tmp_path / "r.csv").write_text(text)
+        columns, rows, notes = read(tmp_path / "r.csv", bank)
+        stats = analyse(bank, columns, rows)
+        items = {it.id: it for it in stats.item_stats}
+        assert {i: (it.students, it.omitted) for i, it in items.items()} == {"x": (3, 0), "y": (3, 0), "z": (2, 1), "all": (4, 0)}
+        assert [round(items[i].difficulty, 3) for i in ("x", "y", "z", "all")] == [0.667, 0.333, 0.5, 0.5]
+        assert (items["x"].discrimination, items["x"].upper_lower, items["x"].alpha_if_deleted) == (None, None, None)
+        assert items["x"].flags[0] == "only 3 students had it"
+        assert (stats.students, stats.mean, stats.alpha) == (4, 0.5, None)  # of the one question that all had
+        assert "only questions that all students had (1 of 4)" in report_markdown(stats)
+    assert notes == ["1 students without a grade and without an answer are not counted"]
+
+
+def test_the_same_score_for_all_is_no_correlation():
+    bank = {"questions": [{"id": i, "type": "essay", "stem": "?"} for i in "abc"]}
+    stats = analyse(bank, list("abc"), [(str(n), ["0.1", x, x]) for n, x in enumerate(("0.7", "0.2", "0.7"))])
+    assert stats.item_stats[0].discrimination is None  # not a correlation with rounding errors
+
+
+@pytest.mark.parametrize("typed, cell", [("12 500", 12500), ("12\u202f500 m", 12500), ("6.02x10^23", 6.02e23), ("6,02 × 10**23 1/mol", 6.02e23), ("-1.6*10^-19 C", -1.6e-19), ("3 m", 3)])
+def test_numbers_as_moodle_reads_them(typed, cell):
+    from quizbridge.lms_results import _moodle_cell
+    q = {"id": "n", "type": "numerical", "answer": cell}
+    assert score(q, _moodle_cell(q, typed, "s")) == 1
 
 
 def test_moodle_positional_matching_and_errors(tmp_path):

@@ -2,14 +2,18 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -95,6 +99,26 @@ jobs:
           git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/instructure/canvas-lms "$RUNNER_TEMP/canvas"
           git -C "$RUNNER_TEMP/canvas" sparse-checkout set --no-cone /lib/cc/qti/
       - run: python tools/check_canvas.py "$RUNNER_TEMP/canvas"
+
+  # What we write is read by Canvas's own importer: first the tool that Canvas runs on every quiz package, then its Ruby code.
+  canvas-import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[test]" lxml
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+      - run: gem install --no-document activesupport nokogiri sanitize
+      - name: Get Canvas's importer
+        run: |
+          git clone --quiet --depth 1 https://github.com/instructure/QTIMigrationTool "$RUNNER_TEMP/tool"
+          git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/instructure/canvas-lms "$RUNNER_TEMP/canvas"
+          git -C "$RUNNER_TEMP/canvas" sparse-checkout set --no-cone /gems/plugins/qti_exporter/lib/ /gems/canvas_sanitize/lib/ /lib/canvas/migration/xml_helper.rb /lib/package_root.rb
+      - run: python tools/check_canvas_import.py "$RUNNER_TEMP/canvas" "$RUNNER_TEMP/tool"
 
   # The web page, used in a real browser with Pyodide from its CDN.
   web:

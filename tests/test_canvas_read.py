@@ -58,9 +58,10 @@ def shown(value):
 def test_our_own_package_comes_back():
     bank = read_canvas_qti(write_canvas_package(SAMPLE))
     assert validate_bank(bank) == [] and bank["title"] == SAMPLE["title"]
-    lost = {"tags", "metadata", "grader_info", "case_sensitive", "shuffle"}  # no place in the format
+    lost = {"tags", "metadata", "grader_info", "case_sensitive", "shuffle"}  # no place in the format; shuffling is one switch per quiz
     for before, after in zip(SAMPLE["questions"], bank["questions"], strict=True):
         before = {k: v for k, v in before.items() if k not in lost and not (k == "tolerance" and v == 0)}
+        assert after.pop("shuffle", False) == ("choices" in after)
         if before["type"] == "essay":
             before.pop("feedback", None), after.pop("feedback", None)
         assert shown(before) == shown(after)
@@ -147,3 +148,13 @@ def test_file_kinds(tmp_path, capsys):
     assert load("chat.txt", b"```json\n" + json.dumps(SAMPLE).encode() + b"\n```\n") == SAMPLE
     with pytest.raises(ValueError, match="cannot read .docx"):
         load("quiz.docx", b"")
+
+
+def test_choices_that_moodle_shuffles_are_shuffled_in_canvas():
+    choices = [{"id": "a", "text": "Paris", "correct": True}, {"id": "b", "text": "Rome", "correct": False}]
+    bank = {"schema_version": "0.1", "title": "T", "questions": [{"id": "q", "type": "single_choice", "stem": "?", "shuffle": True, "choices": choices}]}
+    assert b"<shuffle_answers>true<" in zipfile.ZipFile(io.BytesIO(write_canvas_package(bank))).read(
+        next(n for n in zipfile.ZipFile(io.BytesIO(write_canvas_package(bank))).namelist() if n.endswith("assessment_meta.xml")))
+    assert read_canvas_qti(write_canvas_package(bank))["questions"][0]["shuffle"] is True
+    del bank["questions"][0]["shuffle"]
+    assert "shuffle" not in read_canvas_qti(write_canvas_package(bank))["questions"][0]

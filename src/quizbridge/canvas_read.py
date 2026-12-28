@@ -200,13 +200,13 @@ def _matching(item, name):
 # ---------------------------------------------------------------- files
 
 def _documents(data):
-    """The QTI documents in an XML file or in a .zip / .imscc package."""
+    """The QTI documents in an XML file or in a .zip / .imscc package, and the ids of the quizzes that shuffle their choices."""
     if not zipfile.is_zipfile(io.BytesIO(data)):
         try:
-            return [ET.fromstring(data)]
+            return [ET.fromstring(data)], set()
         except ET.ParseError as e:
             raise CanvasQTIError(f"invalid XML: {e}") from None
-    roots = {}
+    roots, shuffled = {}, set()
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             texts = [i for i in zf.infolist() if i.filename.lower().endswith((".xml", ".qti"))]
@@ -219,11 +219,13 @@ def _documents(data):
                     continue
                 if root.tag.endswith("questestinterop"):
                     roots[info.filename] = root
+                elif (root.findtext("{*}shuffle_answers") or "").strip() == "true":  # assessment_meta.xml
+                    shuffled.add(root.get("identifier"))
     except (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError) as e:  # damaged, or with a password
         raise CanvasQTIError(f"the .zip file cannot be opened: {e}") from None
     # a course export holds each quiz twice: a reduced version for other systems, and the full one
     full = {m[1] for name in roots if (m := re.fullmatch(r"non_cc_assessments/(.+)\.xml\.qti", name))}
-    return [root for name, root in roots.items() if name.split("/")[0] not in full]
+    return [root for name, root in roots.items() if name.split("/")[0] not in full], shuffled
 
 
 def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
@@ -234,7 +236,7 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
     """
     if isinstance(data, str):
         data = data.encode("utf-8")
-    roots = _documents(data)
+    roots, shuffled = _documents(data)
     if not roots or not all(r.tag.endswith("questestinterop") for r in roots):
         raise CanvasQTIError("no quiz found in this file")
 
@@ -267,6 +269,8 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
             if q["id"] != base and slug(item.get("title") or "") == base:
                 q.setdefault("title", item.get("title").strip())
             seen.add(q["id"])
+            if "choices" in q and quiz is not None and quiz.get("ident") in shuffled:
+                q["shuffle"] = True
             if len(roots) > 1 and name.strip():
                 q["tags"] = [name.strip()]
             questions.append(q)

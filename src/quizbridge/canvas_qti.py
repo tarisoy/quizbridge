@@ -7,7 +7,7 @@ generates for Canvas Classic Quizzes. Question text is Markdown rendered to HTML
 write_canvas_package() wraps it in the .zip Canvas imports.
 
 Not written (no Canvas equivalent here): tags, metadata, grader_info,
-case_sensitive (Canvas short answers ignore case), shuffle.
+case_sensitive (Canvas short answers ignore case). Shuffling is one switch for the whole quiz.
 
 Matching questions follow Canvas's own exporter (lib/cc/qti/qti_items.rb); text2qti has none.
 """
@@ -244,12 +244,13 @@ def _manifest(ids, date, pictures):
 
 def _assessment_meta(bank, ids):
     points = f"{float(sum(q.get('points', 1) for q in bank['questions'])):.1f}"
+    shuffled = any(q.get("shuffle") for q in bank["questions"])  # Canvas has one switch for all questions of a quiz
     root = ET.Element("quiz", {
         "identifier": ids["assessment"], "xmlns": CANVAS_NS, "xmlns:xsi": XSI,
         "xsi:schemaLocation": f"{CANVAS_NS} https://canvas.instructure.com/xsd/cccv1p0.xsd",
     })
     for tag, value in [
-        ("title", bank["title"]), ("description", ""), ("shuffle_answers", "false"),
+        ("title", bank["title"]), ("description", ""), ("shuffle_answers", "true" if shuffled else "false"),
         ("scoring_policy", "keep_highest"), ("hide_results", ""), ("quiz_type", "assignment"),
         ("points_possible", points), ("require_lockdown_browser", "false"),
         ("require_lockdown_browser_for_results", "false"), ("require_lockdown_browser_monitor", "false"),

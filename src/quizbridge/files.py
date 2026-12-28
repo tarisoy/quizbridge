@@ -132,6 +132,12 @@ def losses(bank, ext):
     canvas = sum("IMS-CC-FILEBASE" in json.dumps(q) for q in bank["questions"])
     if canvas:
         out.append(f"{canvas} question(s) use pictures or other files of a Canvas course; these files are not carried over")
+    fixed = sum("choices" in q and not q.get("shuffle") for q in bank["questions"])
+    shuffled = sum(bool(q.get("shuffle")) for q in bank["questions"])
+    if shuffled and ext in (".md", ".qti.xml"):
+        out.append(f"{shuffled} question(s) with shuffled choices; {ext} has no place for that, so turn on \"Shuffle Answers\" in Canvas")
+    if shuffled and fixed and ext == ".zip":
+        out.append(f"the order of the choices in {fixed} question(s) that are not shuffled now; Canvas shuffles all questions of a quiz or none")
     weighted = sum(bool(partial_credit(q)) for q in bank["questions"])
     if weighted and ext not in (".json", ".gift", ".xml"):
         out.append(f"{weighted} question(s) with partial credit or their own weights; {ext} has no place for them, "

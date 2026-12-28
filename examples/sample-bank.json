@@ -163,7 +163,7 @@
     {
       "id": "num-discount",
       "type": "numerical",
-      "stem": "A phone plan costs $200 and is discounted by 15%. What is the new price in dollars?",
+      "stem": "A winter coat costs $200 and is discounted by 15%. What is the new price in dollars?",
       "answer": 170,
       "points": 2,
       "feedback": { "general": "200 × (1 − 0.15) = 170" },

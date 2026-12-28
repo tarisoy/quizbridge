@@ -89,7 +89,7 @@ def test_backslash_parentheses_survive_markdown():
 
 
 def test_dollar_formulas_are_noted_for_moodle():
-    assert any("single $" in n for n in losses(bank(single("a", "b", stem=r"$\frac{1}{2}$")), ".xml"))
+    assert any("instead of $" in n for n in losses(bank(single("a", "b", stem=r"$\frac{1}{2}$")), ".xml"))
     assert not losses(bank(single("$5", "$6", stem="It costs $5 or US$ 6?")), ".xml")
 
 
@@ -154,7 +154,7 @@ def test_messages_say_which_question_and_what():
     assert validate_bank(bank(q)) == ["questions[0].choices: no correct answer is marked (question 'q7')"]
     for c in q["choices"]:
         del c["correct"]
-    assert any("'correct' is a required property" in m for m in validate_bank(bank(q)))
+    assert any("'correct' is missing" in m for m in validate_bank(bank(q)))
     assert not any("more than one" in m for m in validate_bank(bank(q)))
 
 
@@ -186,19 +186,19 @@ def test_one_bad_grade_costs_one_question():
     xml = f"<quiz>{question('1', '100')}{question('', '100')}{question('1,5', '100')}{question('1', '')}</quiz>".encode()
     skipped = []
     assert len(load("a.xml", xml, skipped)["questions"]) == 1 and len(skipped) == 3
-    with pytest.raises(ValueError, match="question 2: a grade or weight is not a number"):
+    with pytest.raises(ValueError, match="question 2 of the file, 'n': a grade or weight is not a number"):
         load("a.xml", xml)
 
 
 def test_what_a_bank_has_no_place_for_is_said():
     gift = b"$CATEGORY: a\n\n::q::? {=a ~b}\n\n$CATEGORY: b\n"
-    assert left_out("a.gift", gift) == ["categories: 2 in the original, not carried over"]
+    assert left_out("a.gift", gift) == ["categories are left out (2 in your file)"]
     xml = (b'<quiz><question type="category"><category><text>x</text></category></question><question type="numerical">'
            b'<hint format="html"><text>think</text></hint><hint format="html"><text></text></hint><units><unit><multiplier>1</multiplier></unit></units>'
            b'<partiallycorrectfeedback format="html"><text><![CDATA[half]]></text></partiallycorrectfeedback>'
            b'<responsetemplate format="html"><text></text></responsetemplate></question></quiz>')
-    assert [n.split(" in the")[0] for n in left_out("a.xml", xml)] == [
-        "categories: 1", "hints: 1", "units of numerical answers: 1", "feedback texts for partly correct answers: 1"]
+    assert [n.split(" are left out (1 ")[0] for n in left_out("a.xml", xml)] == [
+        "categories", "hints", "units of numerical answers", "feedback texts for partly correct answers"]
     assert left_out("a.zip", b"") == []
 
 

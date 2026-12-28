@@ -112,7 +112,7 @@ def test_what_cannot_be_read_is_reported():
         read_canvas_qti(xml)
     skipped = []
     assert len(read_canvas_qti(xml, skipped=skipped)["questions"]) == 1
-    assert ["Pool" in skipped[0], "calculated questions" in skipped[1], "no correct answer" in skipped[2]] == [True] * 3
+    assert ["Pool" in skipped[0], "formula questions" in skipped[1], "no correct answer" in skipped[2]] == [True] * 3
     for bad in ("<quiz/>", "not xml", quiz().replace("questestinterop", "other")):
         with pytest.raises(CanvasQTIError):
             read_canvas_qti(bad)

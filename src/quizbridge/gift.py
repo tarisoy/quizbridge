@@ -270,9 +270,10 @@ def read_gift(text, title="Imported from GIFT", skipped=None):
             try:
                 questions.append(_question(body, {**_moodle_comment(" ".join(comments)), **(meta or {})}, number))
             except GiftError as e:
+                message = f"question {number} of the file, {' '.join(body.split())[:60]!r}: {e}"
                 if skipped is None:
-                    raise
-                skipped.append(str(e))
+                    raise GiftError(message) from None
+                skipped.append(message)
         meta, chunk, comments = None, [], []
 
     for line in text.split("\n"):
@@ -320,13 +321,13 @@ def _question(body, meta, number):
     if body.startswith("::"):
         end = _find(body, "::", 2)
         if end == -1:
-            raise GiftError(f"question {number}: unterminated ::title::")
+            raise GiftError("its title begins with :: and has no :: at the end")
         name, body = _unesc(body[2:end]).strip(), body[end + 2:].strip()
 
     open_ = _find(body, "{")
     close = _find(body, "}", open_ + 1) if open_ != -1 else -1
     if open_ == -1 or close == -1:
-        raise GiftError(f"question {number}: missing {{answer}} block (a Moodle description is not a question)")
+        raise GiftError("it has no answers in { }")
     after = body[close + 1:]
     stem = body[:open_] + ("_____" + after if after else "")  # missing-word format, as Moodle does it
 
@@ -350,7 +351,7 @@ def _question(body, meta, number):
         feedback["general"] = _text(general, kind)
     feedback.update(meta.pop("feedback", {}))
     choice_ids = meta.pop("choice_ids", None)
-    _parse_answers(q, block.strip(), feedback, number, kind)
+    _parse_answers(q, block.strip(), feedback, kind)
     if choice_ids:
         for c, cid in zip(q["choices"], choice_ids):
             c["id"] = cid
@@ -380,7 +381,7 @@ def _value(s):
     return int(v) if re.fullmatch(r"[-+]?\d+", s) else v
 
 
-def _numerical(q, block, number, kind):
+def _numerical(q, block, kind):
     block, *rest = _split(block, "~")
     accepted, notes = [], []
     for _, text in _tokens(block):
@@ -397,13 +398,13 @@ def _numerical(q, block, number, kind):
         elif one:
             answer, tol = _value(one.group(1)), _value(one.group(2) or "0")
         else:
-            raise GiftError(f"question {number}: unsupported numerical answer {spec!r}")
+            raise GiftError(f"the numerical answer {spec!r} cannot be read; write it like 3.14:0.01")
         worth = float(weight.group(1)) if weight else 100.0
         notes.append((_num(answer), worth, tol, _text("#".join(note), kind)))
         if worth > 0:
             accepted.append((answer, tol, worth))
     if len(accepted) != 1 or accepted[0][2] != 100:
-        raise GiftError(f"question {number}: numerical questions with several or partly correct answers are not supported")
+        raise GiftError("numerical questions with several or partly correct answers are not supported")
     q["type"] = "numerical"
     q["answer"], tol, _ = accepted[0]
     if tol:
@@ -413,7 +414,7 @@ def _numerical(q, block, number, kind):
     keep_notes(q, notes)
 
 
-def _parse_answers(q, block, feedback, number, kind):
+def _parse_answers(q, block, feedback, kind):
     if not block:
         q["type"] = "essay"
         return
@@ -430,7 +431,7 @@ def _parse_answers(q, block, feedback, number, kind):
         return
 
     if block.startswith("#"):
-        _numerical(q, block[1:], number, kind)
+        _numerical(q, block[1:], kind)
         return
 
     tokens = _tokens(block)
@@ -438,7 +439,7 @@ def _parse_answers(q, block, feedback, number, kind):
 
     if not is_choice and any("->" in t for _, t in tokens):
         if not all("->" in t for _, t in tokens):
-            raise GiftError(f"question {number}: a matching pair has no '->'")
+            raise GiftError("a matching pair has no '->'")
         q["type"] = "matching"
         pairs = [t.split("->", 1) for _, t in tokens]
         q["pairs"] = [{"prompt": _text(a, kind).replace("-&gt;", "->"), "match": _unesc(b).strip()} for a, b in pairs if a.strip()]

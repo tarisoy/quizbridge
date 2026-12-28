@@ -163,10 +163,7 @@
           "type": "boolean"
         },
         "answer": {
-          "type": [
-            "boolean",
-            "number"
-          ]
+          "description": "true or false in true_false, a number in numerical."
         },
         "answers": {
           "type": "array",
@@ -247,6 +244,7 @@
             "properties": {
               "choices": {
                 "contains": {
+                  "type": "object",
                   "required": [
                     "correct"
                   ],
@@ -292,6 +290,7 @@
             "properties": {
               "choices": {
                 "contains": {
+                  "type": "object",
                   "required": [
                     "correct"
                   ],

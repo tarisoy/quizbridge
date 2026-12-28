@@ -102,7 +102,7 @@ def _question(q):
     # a student who skims misses a plain "not"; NOT or **not** is fine
     unmarked = re.sub(r"\*\*.+?\*\*|__.+?__|<(b|strong|em|u|i)>.+?</\1>|\*.+?\*|\b[A-ZÇĞİÖŞÜ]{3,}\b", " ", q["stem"])
     if q["type"] in CHOICE_TYPES and NEGATIVE.search(plain(unmarked)):
-        yield "unmarked-negative", "asks for the exception without emphasis; write the word in bold or capitals"
+        yield "unmarked-negative", "asks for what is NOT true, which is easy to miss; write that word in bold or capitals"
 
 
 def _mentions(stem, answer):
@@ -122,7 +122,7 @@ def _bank(questions):
     hits = [q["id"] for q, _, hit in longest if hit]
     if _tail(len(hits), [1 / n for _, n, _ in longest]) < RARE:
         yield ("longest-pattern", f"in {len(hits)} of {len(longest)} single-choice questions the longest choice is the correct one; "
-               f"guessing that way beats chance (about {sum(1 / n for _, n, _ in longest):.0f})", hits)
+               f"by chance it would be about {sum(1 / n for _, n, _ in longest):.0f}", hits)
 
     # a shuffled question has no fixed position
     fixed = [(q, len(texts), right) for q, texts, right in single if not q.get("shuffle")]

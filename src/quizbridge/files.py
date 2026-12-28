@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from quizbridge.attachments import map_texts, missing
-from quizbridge.canvas_qti import write_canvas_package, write_canvas_qti
+from quizbridge.canvas_qti import shuffled, write_canvas_package, write_canvas_qti
 from quizbridge.canvas_read import read_canvas_qti
 from quizbridge.gift import answer_notes, partial_credit, read_gift, write_gift
 from quizbridge.markup import protect
@@ -21,12 +21,13 @@ WRITERS = {
 SKIPPING = (read_gift, read_moodle_xml, read_canvas_qti)  # readers that can leave out single questions
 
 
-# what chatbots get wrong most, in words; the start of Python's message -> what to do
-JSON_HINTS = {
-    "Invalid \\escape": "; every backslash of a formula has to stand there twice, as in \\\\(\\\\frac{1}{2}\\\\)",
-    "Extra data": "; a second JSON object begins there; read them one after the other",
-    "Expecting property name": '; names and texts stand between straight quotes ("), and comments are not allowed',
+# what chatbots get wrong most: the start of Python's message -> what to do
+JSON_FAULTS = {
+    "Invalid \\escape": "a single backslash; JSON needs two, as in \\\\(\\\\frac{1}{2}\\\\)",
+    "Extra data": "a second JSON object begins here; read them one after the other",
+    "Expecting property name": 'names and texts stand between straight quotes ("), without comments and without a comma after the last one',
 }
+STEM = re.compile("""["'“”](stem|question)["'“”]""")  # curly quotes: a chat window or a word processor changed them
 
 
 class BrokenQuestionError(ValueError):
@@ -65,28 +66,30 @@ def _json(text):
     try:
         return json.loads(text, parse_constant=_finite, parse_float=_finite)
     except json.JSONDecodeError as e:
-        hint = next((h for start, h in JSON_HINTS.items() if e.msg.startswith(start)), "")
-        raise ValueError(f"this is not valid JSON: {e}{hint}") from None
+        why = ("it stops too early; if a chatbot wrote it, ask for the rest or for fewer questions" if e.pos >= len(text.rstrip())
+               else next((words for start, words in JSON_FAULTS.items() if e.msg.startswith(start)), e.msg))
+        raise ValueError(f"this is not valid JSON (line {e.lineno}, column {e.colno}): {why}") from None
     except RecursionError:
         raise ValueError("this JSON is nested too deeply") from None
 
 
 def _reply(text):
     """The JSON in a chatbot's reply, which often has a sentence before and after it; other texts unchanged."""
-    fenced = [t for t in re.findall(r"^[ \t]*```\w*[ \t]*\n(.*?)\n[ \t]*```", text, re.S | re.M) if '"stem"' in t]
-    if len(fenced) > 1:
-        raise ValueError(f"the text has {len(fenced)} separate blocks of questions; read them one after the other")
-    if fenced:
-        return fenced[0]
+    blocks = [m for m in re.finditer(r"^[ \t]*```\w*[ \t]*\n(.*?)\n[ \t]*```", text, re.S | re.M) if STEM.search(m[1])]
+    if len(blocks) > 1:
+        raise ValueError(f"the text has {len(blocks)} separate blocks of questions; read them one after the other")
+    if blocks:
+        return "\n" * text.count("\n", 0, blocks[0].start(1)) + blocks[0][1]  # the lines keep their numbers
     if re.search(r'"questions"\s*:\s*\[', text):
-        return text[text.find("{"):text.rfind("}") + 1]
+        start = text.find("{")
+        return "\n" * text.count("\n", 0, start) + text[start:text.rfind("}") + 1]
     return text
 
 
 def _reader(ext, text):
     """The reader for a text file. .xml and .txt are used for more than one format, so look inside."""
     start = text.lstrip()[:2000]
-    if ext == ".json" or (ext == ".txt" and start.startswith(("{", "[")) and re.search("[\"'“”]stem[\"'“”]", text)):
+    if ext == ".json" or (ext == ".txt" and re.match(r"""\{\s*["'“”]|\[\s*\{""", start)):
         return _json
     if ext in (".xml", ".qti.xml", ".qti") or (ext == ".txt" and start.startswith("<?xml")):
         return read_canvas_qti if "<questestinterop" in start else read_moodle_xml
@@ -101,8 +104,9 @@ def load(name, data, skipped=None):
     if ext in (".docx", ".doc", ".odt", ".rtf", ".pdf"):
         raise ValueError(f"cannot read {ext}; copy the questions out of it as text, with a star before each right answer: *b) ...")
     if ext not in READS and ext != ".qti.xml":
-        raise ValueError(f"cannot read {ext or 'files without an extension'}; use one of {', '.join(READS)}")
-    title = Path(name).stem  # for files that have none; those from Moodle never do
+        raise ValueError(f"cannot read {ext or 'files without an ending'}. From Moodle, export the questions as Moodle XML (.xml) or GIFT; "
+                         f"from Canvas, export the quiz (.zip). Can be read: {', '.join(READS)}")
+    title = Path(name).name[:-len(ext)] or "Quiz"  # for files that have none; those from Moodle never do
     if ext in (".zip", ".imscc"):
         return _set_aside(read_canvas_qti(data, title, skipped), skipped)
     text = decode(data)
@@ -111,7 +115,12 @@ def load(name, data, skipped=None):
     read = _reader(ext, text)
     if read is _json:
         return _json(text)
-    return _set_aside(read(text, title, skipped), skipped) if read in SKIPPING else read(text, title)
+    bank = _set_aside(read(text, title, skipped), skipped) if read in SKIPPING else read(text, title)
+    if read is read_gift and "@quizbridge" not in text:  # GIFT cannot say it, and Moodle shuffles these questions
+        for q in bank["questions"]:
+            if "choices" in q:
+                q["shuffle"] = True
+    return bank
 
 
 def left_out(name, data):
@@ -127,7 +136,7 @@ def left_out(name, data):
                  "feedback texts for partly correct answers": len(re.findall("<partiallycorrectfeedback" + has_text, text))}
     else:
         found = {}
-    return [f"{what}: {n} in the original, not carried over" for what, n in found.items() if n]
+    return [f"{what} are left out ({n} in your file)" for what, n in found.items() if n]
 
 
 def dump(bank, ext):
@@ -138,45 +147,53 @@ def dump(bank, ext):
 
 
 def losses(bank, ext):
-    """What the written file will not contain, as sentences."""
-    out = []
-    files = sum("files" in q for q in bank["questions"])
-    if files and ext not in (".json", ".xml", ".zip"):
-        out.append(f"{files} question(s) with pictures or other files; {ext} has no place for them")
-    absent = sum(bool(missing(q)) for q in bank["questions"])
-    if absent:
-        out.append(f"{absent} question(s) show pictures or other files that are not in the source file")
-    canvas = sum("IMS-CC-FILEBASE" in json.dumps(q) for q in bank["questions"])
-    if canvas:
-        out.append(f"{canvas} question(s) use pictures or other files of a Canvas course; these files are not carried over")
-    fixed = sum("choices" in q and not q.get("shuffle") for q in bank["questions"])
-    shuffled = sum(bool(q.get("shuffle")) for q in bank["questions"])
-    if shuffled and ext in (".md", ".qti.xml"):
-        out.append(f"{shuffled} question(s) with shuffled choices; {ext} has no place for that, so turn on \"Shuffle Answers\" in Canvas")
-    if shuffled and fixed and ext == ".zip":
-        out.append(f"the order of the choices in {fixed} question(s) that are not shuffled now; Canvas shuffles all questions of a quiz or none")
-    weighted = sum(bool(partial_credit(q)) for q in bank["questions"])
-    if weighted and ext not in (".json", ".gift", ".xml"):
-        out.append(f"{weighted} question(s) with partial credit or their own weights; {ext} has no place for them, "
-                   "so the default scoring applies")
-    questions = bank["questions"]
+    """What the written file does not contain, or what will not work as before; as sentences."""
+    out, questions = [], bank["questions"]
+    canvas = ext in (".zip", ".qti.xml", ".md")  # text2qti writes for Canvas too
+    system = "Moodle" if ext == ".gift" else "Canvas"
+
+    def note(concerns, sentence):
+        n = sum(bool(concerns(q)) for q in questions)
+        if n:
+            out.append(sentence.replace("#", f"{n} question{'s' * (n > 1)}"))
+
+    if ext not in (".json", ".xml", ".zip"):
+        note(lambda q: "files" in q, f"the pictures and other files of # are left out; {ext} has no place for them")
+    note(missing, "in # a picture or another file is missing: it is not in your file")
+    note(lambda q: "IMS-CC-FILEBASE" in json.dumps(q), "the pictures and other files of # are left out; they cannot be read from Canvas files yet")
     if ext in (".gift", ".xml"):
-        def texts(q, found):  # one per line, so that a $ in one choice and a $ in the next are not a formula
-            map_texts(q, found.append)
-            return "\n".join(found)
-        dollars = sum(bool(re.search(r"(?<!\$)\$(?=[^\s$/])[^$\n]*[\\^_][^$\n]*(?<!\s)\$(?![\d$])", texts(q, []))) for q in questions)
-        if dollars:
-            out.append(f"{dollars} question(s) with formulas between single $ signs; Moodle shows these as text, "
-                       "it knows \\( ... \\) and $$ ... $$")
+        note(_dollars, "Moodle will show the formulas of # as plain text; it needs \\( ... \\) instead of $ ... $")
     if ext == ".md":
-        near_zero = sum(q["type"] == "numerical" and abs(q["answer"]) < 1e-4 for q in questions)
-        if near_zero:
-            out.append(f"{near_zero} numerical question(s) with an answer near 0, which text2qti refuses")
-    judged = sum(q["type"] == "essay" and bool({"correct", "incorrect"} & q.get("feedback", {}).keys()) for q in questions)
-    if judged and ext in (".md", ".zip", ".qti.xml"):
-        out.append(f"{judged} essay question(s) with feedback for right or wrong answers; "
-                   + ("text2qti refuses it" if ext == ".md" else "Canvas has no place for it"))
-    noted = sum(any(answer_notes(q)) for q in bank["questions"])
-    if noted and ext not in (".json", ".gift", ".xml"):
-        out.append(f"{noted} question(s) with feedback for single answers; {ext} has no place for it")
+        note(lambda q: q["type"] == "numerical" and abs(q["answer"]) < 1e-4, "text2qti refuses # with an answer near 0")
+        note(_judged_essay, "text2qti refuses the feedback for right or wrong answers of # (essay)")
+    elif canvas:
+        note(_judged_essay, "the feedback for right or wrong answers of # (essay) is left out; Canvas has no place for it")
+    if ext == ".gift":
+        note(lambda q: q.get("points", 1) != 1, "Moodle gives 1 point for each question of a GIFT file, also for # with other points")
+        note(lambda q: q["type"] != "true_false" and {"correct", "incorrect"} & q.get("feedback", {}).keys(),
+             "the feedback for right or wrong answers of # does not reach Moodle; GIFT has it for true/false only")
+        note(lambda q: q.get("shuffle") is False, "Moodle will shuffle the choices of #, although your file says no")
+    if canvas:
+        note(lambda q: q.get("tags"), "the tags of # are left out; Canvas has no place for them")
+        note(partial_credit, "the partial credit or answer weights of # are left out; Canvas has no place for them")
+        note(lambda q: any(answer_notes(q)), f"the feedback for single answers of # is left out; {ext} has no place for it")
+        note(lambda q: any("*" in a for a in q.get("answers", [])),
+             "in # a * stands for any text in Moodle; Canvas takes it for a real *, so write out the answers you accept")
+        if ext == ".zip" and shuffled(bank):
+            note(lambda q: "choices" in q and not q.get("shuffle"), "the choices of # are shuffled now; Canvas shuffles all questions of a quiz or none")
+        else:
+            note(lambda q: q.get("shuffle"), 'the choices of # are not shuffled; turn on "Shuffle Answers" in the settings of the quiz in Canvas')
+    if canvas or ext == ".gift":
+        note(lambda q: q.get("case_sensitive"), f"in # a and A are different answers; {system} will take them for the same")
+        note(lambda q: q.get("grader_info"), f"the notes for graders of # do not reach {system}")
     return out
+
+
+def _judged_essay(q):
+    return q["type"] == "essay" and {"correct", "incorrect"} & q.get("feedback", {}).keys()
+
+
+def _dollars(q):
+    texts = []  # one per line, so that a $ in one choice and a $ in the next are not a formula
+    map_texts(q, texts.append)
+    return re.search(r"(?<!\$)\$(?=[^\s$/])[^$\n]*[\\^_][^$\n]*(?<!\s)\$(?![\d$])", "\n".join(texts))

@@ -203,19 +203,18 @@ def read_moodle_xml(text, title="Imported from Moodle XML", skipped=None):
     try:
         root = ET.fromstring(text, parser=parser)
     except ET.ParseError as e:
-        raise MoodleXMLError(f"invalid XML: {e}") from None
+        raise MoodleXMLError(f"the XML in this file is damaged ({e}); export it again") from None
     if root.tag != "quiz":
-        raise MoodleXMLError("root element must be <quiz>")
+        raise MoodleXMLError("this is not a question export of Moodle; in Moodle: Question bank > Export > Moodle XML format")
     bank = {"schema_version": "0.1", "title": title, **_meta(root)}
     questions = []
     seen = set()
-    for n, el in enumerate(root.findall("question"), 1):
-        if el.get("type") == "category":
-            continue
+    for n, el in enumerate((q for q in root.findall("question") if q.get("type") != "category"), 1):
         try:
             q = _read_question(el, n)
         except ValueError as e:  # also of float(), for an empty grade or 1,5
-            message = str(e) if isinstance(e, MoodleXMLError) else f"question {n}: a grade or weight is not a number ({e})"
+            reason = e if isinstance(e, MoodleXMLError) else "a grade or weight is not a number"
+            message = f"question {n} of the file, {(_get(el, 'name/text') or '').strip()[:80]!r}: {reason}"
             if skipped is None:
                 raise MoodleXMLError(message) from None
             skipped.append(message)
@@ -314,7 +313,7 @@ def _read_question(el, n):
             elif fraction > 0:
                 partial[text] = fraction
         if not q["answers"]:
-            raise MoodleXMLError(f"question {n}: short-answer question without a full-credit answer")
+            raise MoodleXMLError("no answer gives full marks")
         q["answers"] = list(dict.fromkeys(q["answers"]))
         usecase = _get(el, "usecase")
         if usecase is not None and usecase.strip() == "1":
@@ -323,14 +322,14 @@ def _read_question(el, n):
         q["type"] = "numerical"
         right = [a for a in answers if float(a.get("fraction", "0")) > 0]
         if len(right) != 1 or float(right[0].get("fraction")) < 100:
-            raise MoodleXMLError(f"question {n}: numerical questions need exactly one accepted answer, worth full credit")
+            raise MoodleXMLError("numerical questions with several or partly correct answers are not supported")
         value = (_get(right[0], "text") or "").strip()
         try:
             q["answer"] = _parse_num(value)
         except (ValueError, OverflowError):
             q["answer"] = math.inf
         if not math.isfinite(q["answer"]):
-            raise MoodleXMLError(f"question {n}: the numerical answer {value!r} is not a number")
+            raise MoodleXMLError(f"the numerical answer {value!r} is not a number")
         tol = _get(right[0], "tolerance")
         if tol is not None and float(tol):
             q["tolerance"] = _parse_num(tol)
@@ -352,7 +351,7 @@ def _read_question(el, n):
         if info:
             q["grader_info"] = info
     else:
-        raise MoodleXMLError(f"question {n}: unsupported Moodle question type {mtype!r}")
+        raise MoodleXMLError(f"questions of the type {mtype!r} are not supported")
 
     if fb:
         q["feedback"] = {k: fb[k] for k in ("correct", "incorrect", "general") if k in fb}

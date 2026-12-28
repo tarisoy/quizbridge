@@ -46,7 +46,7 @@ def test_review_looks_at_the_questions_that_can_be_read(tmp_path, capsys):
 
 
 def test_wrong_choices_of_a_single_choice_question_keep_their_minus_points():
-    gift = "::Fibre:: Which cable carries light? {=Fibre ~%-50%Copper ~Coaxial}"
+    gift = "::Paper:: What are most books printed on? {=Paper ~%-50%Glass ~Wool}"
     bank = read_gift(gift)
     assert bank["questions"][0]["metadata"] == {"partial_credit": {"b": -50}}
     assert read_gift(write_gift(bank)) == bank
@@ -88,7 +88,7 @@ def test_a_numerical_answer_that_is_no_number_is_set_aside():
     xml = write_moodle_xml(read_gift("::Zero:: 1/0? {#7}\n\n::Fine:: 2+2? {#4}")).replace("<text>7</text>", "<text>Inf</text>")
     skipped = []
     assert [q["id"] for q in read_moodle_xml(xml, skipped=skipped)["questions"]] == ["Fine"]
-    assert skipped == ["question 1: the numerical answer 'Inf' is not a number"]
+    assert skipped == ["question 1 of the file, 'Zero': the numerical answer 'Inf' is not a number"]
 
 
 # Feedback that belongs to one answer was dropped without a word (43 questions, 9 repositories).
@@ -126,4 +126,4 @@ def test_convert_says_when_feedback_of_single_answers_has_no_place(tmp_path, cap
     src.write_text(XML_ANSWERS, encoding="utf-8")
     for name, lost in (("x.zip", True), ("x.md", True), ("x.gift", False), ("y.xml", False), ("x.json", False)):
         assert main(["convert", str(src), str(tmp_path / name)]) == 0
-        assert ("2 question(s) with feedback for single answers" in capsys.readouterr().err) == lost, name
+        assert ("the feedback for single answers of 2 questions is left out" in capsys.readouterr().err) == lost, name

@@ -80,7 +80,7 @@ def main(site, shots=None):
             data = Path(download.value.path()).read_bytes()
             assert (b"images/dot.gif" in data) == there, ext
             expect(page.locator("#done .wrong")).to_have_count(0 if there else 1)
-        expect(page.locator("#done")).to_contain_text("1 question(s) with pictures or other files; .gift has no place for them")
+        expect(page.locator("#done")).to_contain_text("The pictures and other files of 1 question are left out")
 
         # pasted text, one broken question among good ones, and a mistake
         page.get_by_role("button", name="Paste text").click()

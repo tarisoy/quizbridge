@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "quizbridge"
 dynamic = ["version"]
-description = "Convert, validate and analyze quiz question banks across LMS formats"
+description = "Move quiz questions between Moodle, Canvas and text files, check them, and see which ones worked"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -26,6 +26,7 @@ test = ["pytest>=7", "scipy>=1.11"]
 quizbridge = "quizbridge.cli:main"
 
 [project.urls]
+Homepage = "https://tarisoy.github.io/quizbridge/"
 Repository = "https://github.com/tarisoy/quizbridge"
 Changelog = "https://github.com/tarisoy/quizbridge/blob/main/CHANGELOG.md"
 Issues = "https://github.com/tarisoy/quizbridge/issues"

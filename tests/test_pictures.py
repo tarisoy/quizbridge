@@ -93,14 +93,14 @@ def test_convert_says_which_pictures_do_not_arrive(tmp_path, capsys):
     src.write_text(XML, encoding="utf-8")
     for name, lost in (("x.gift", True), ("x.md", True), ("x.qti.xml", True), ("x.zip", False), ("y.xml", False), ("x.json", False)):
         assert main(["convert", str(src), str(tmp_path / name)]) == 0
-        assert ("2 question(s) with pictures or other files" in capsys.readouterr().err) == lost, name
+        assert ("the pictures and other files of 2 questions are left out" in capsys.readouterr().err) == lost, name
 
 
 def test_a_picture_that_is_not_in_the_source_is_reported():
     without = XML.replace(file("part.png", OTHER), "").replace(b64(STEM), "not base64!", 1)
     bank = load("x.xml", without.encode())
     note, = losses(bank, ".xml")
-    assert note == "2 question(s) show pictures or other files that are not in the source file"
+    assert note == "in 2 questions a picture or another file is missing: it is not in your file"
     assert json.dumps(bank)  # still a bank
 
 

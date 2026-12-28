@@ -242,15 +242,20 @@ def _manifest(ids, date, pictures):
     return _xml(root)
 
 
+def shuffled(bank):
+    """Canvas shuffles the choices of a whole quiz or of none, so do what most of its questions ask for."""
+    wishes = [bool(q.get("shuffle")) for q in bank["questions"] if "choices" in q]
+    return 2 * sum(wishes) > len(wishes)
+
+
 def _assessment_meta(bank, ids):
     points = f"{float(sum(q.get('points', 1) for q in bank['questions'])):.1f}"
-    shuffled = any(q.get("shuffle") for q in bank["questions"])  # Canvas has one switch for all questions of a quiz
     root = ET.Element("quiz", {
         "identifier": ids["assessment"], "xmlns": CANVAS_NS, "xmlns:xsi": XSI,
         "xsi:schemaLocation": f"{CANVAS_NS} https://canvas.instructure.com/xsd/cccv1p0.xsd",
     })
     for tag, value in [
-        ("title", bank["title"]), ("description", ""), ("shuffle_answers", "true" if shuffled else "false"),
+        ("title", bank["title"]), ("description", ""), ("shuffle_answers", "true" if shuffled(bank) else "false"),
         ("scoring_policy", "keep_highest"), ("hide_results", ""), ("quiz_type", "assignment"),
         ("points_possible", points), ("require_lockdown_browser", "false"),
         ("require_lockdown_browser_for_results", "false"), ("require_lockdown_browser_monitor", "false"),

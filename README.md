@@ -6,11 +6,13 @@
 
 Three ways to use it:
 
-- **In the browser:** the [web page](https://tarisoy.github.io/quizbridge/) for people who do not use a command line. The conversion runs inside the page, so the file never leaves the computer.
-- **On the command line:** see below.
-- **From Python:** `from quizbridge import validate_bank, review_bank`.
+- **In the browser:** the [web page](https://tarisoy.github.io/quizbridge/). There is nothing to install, and the file never leaves your computer.
+- **On the command line:** see "Quick start" below.
+- **From Python:** see "From Python" below.
 
-> Status: early development (0.3). What we write is imported into a real Moodle for every change, and what Canvas's own exporter code writes is read by us, with random questions each. Of 26,932 questions in 292 real files from public repositories, 87.2% come through intact; [what stops the others](https://github.com/tarisoy/quizbridge/blob/main/docs/real-files.md) is mostly cloze questions. Pictures come along from Moodle XML, **but not yet from Canvas files**. Not tried on a live Canvas yet; see [docs/PROGRESS.md](https://github.com/tarisoy/quizbridge/blob/main/docs/PROGRESS.md). Real (anonymised) files that break it are the most useful contribution. Where this is going: [ROADMAP.md](https://github.com/tarisoy/quizbridge/blob/main/ROADMAP.md).
+To get your questions out of **Moodle**, open the question bank and choose *Export*, then *Moodle XML format*. Out of **Canvas**: *Settings*, *Export Course Content*, then *Quiz*.
+
+> **Status: early development (0.3).** Of 26,932 questions in 292 files from public repositories, 87% come through intact; [most of the others](https://github.com/tarisoy/quizbridge/blob/main/docs/real-files.md) are of types that are not supported, such as cloze (a text with gaps). Every change is tried in a real Moodle. **Nothing has been tried in a real Canvas yet**, so import into a test course first. Real files that break it are the most useful contribution; remove the names and answers of students.
 
 ## Quick start
 
@@ -41,15 +43,15 @@ A question with two right answers where only one is allowed, a repeated id or a 
 
 ## Why
 
-Every LMS speaks a slightly different quiz format: Canvas QTI 1.2, QTI 2.1/3.0, Moodle XML, GIFT, Markdown-based text formats, and the JSON that AI tools produce. Most existing converters handle one direction for one LMS. quizbridge reads each format into **one open, validated schema** and writes from it — the pandoc model, for assessments. With one format per side, every new reader reaches all the writers at once.
+Every learning system has its own file format for quiz questions. quizbridge reads each of them into one common format and writes from there, so a new reader serves all writers at once. The endings of the file names choose the formats:
 
 | Format | Read | Write |
 |---|---|---|
-| JSON (the common schema) | yes | yes |
-| GIFT | yes | yes |
-| Moodle XML | yes | yes |
-| text2qti Markdown | yes | yes, except matching |
-| Canvas Classic Quizzes, QTI 1.2 (`.zip`, `.qti.xml`; course exports `.imscc`) | yes | yes |
+| Moodle XML | `.xml` | `.xml` |
+| GIFT, Moodle's text format | `.gift`, `.txt` | `.gift` |
+| Canvas Classic Quizzes (QTI 1.2) | quiz export `.zip`, course export `.imscc`, one file `.qti.xml` or `.qti` | `.zip`, `.qti.xml` |
+| text2qti Markdown | `.md` | `.md`, except matching questions |
+| JSON, the common format | `.json` | `.json` |
 | QTI 2.1 / 3.0 | planned | planned |
 
 ## Question types
@@ -60,7 +62,7 @@ The schema is in [`src/quizbridge/schema/question-bank.schema.json`](https://git
 
 ## Usage
 
-The file extensions choose the formats. To try it with the example files, clone the repository:
+To try it with the example files, clone the repository:
 
 ```bash
 git clone https://github.com/tarisoy/quizbridge && cd quizbridge
@@ -72,27 +74,54 @@ quizbridge convert bank.gift bank.xml                    # GIFT -> Moodle XML
 quizbridge convert bank.xml quiz.qti.xml                 # Moodle XML -> Canvas QTI 1.2 assessment XML
 quizbridge convert bank.xml quiz.zip                     # Moodle XML -> Canvas import package (Classic Quizzes)
 quizbridge convert examples/ai-draft.json draft.md       # JSON -> text2qti Markdown
-quizbridge convert canvas_export.zip bank.xml            # Canvas quiz export -> Moodle XML
-quizbridge convert export.xml bank.json --skip-unsupported   # leave out cloze, drag-and-drop, ...; lists each one
 ```
 
-### What each format keeps
+With your own files:
 
-- **Moodle XML** stores ids, points, tags, case sensitivity and grader info natively.
-- **GIFT:** ids and tags are written as `// [id:...] [tag:...]`, which Moodle imports; points, case sensitivity and a few other fields have no syntax and go in a `// @quizbridge {...}` comment line that Moodle ignores, so a quizbridge → GIFT → quizbridge round trip loses nothing.
-- **Partial credit:** choices and answers worth only part of the credit are not treated as correct; their weight is kept in `metadata.partial_credit` and written back to GIFT and Moodle XML, as are the weights of multiple-answer questions that do not use the default (right choices share 100%, wrong ones share −100%) and minus points in single-choice questions. Markdown and Canvas have no place for such weights; `convert` says so when it happens.
-- **Markdown** follows [text2qti](https://github.com/gpoore/text2qti) syntax; text2qti has no matching questions, so those are rejected when writing `.md`.
-- **Canvas, writing:** follows the structure text2qti generates, and Canvas's own exporter for matching questions; `.zip` adds the manifest and Canvas quiz settings (unpublished quiz, one attempt). It renders Markdown to HTML; choices are shuffled for the whole quiz when a question asks for it. Tags, case sensitivity and grader notes have no place in it. Not tested on a live import yet.
-- **Canvas, reading:** quiz exports, question banks and course exports of Classic Quizzes; several quizzes become one bank with the quiz title as a tag. Formula, fill-in-several-blanks, drop-down and file upload questions are not supported (`--skip-unsupported` lists them). Texts keep their HTML where they need it.
+```bash
+quizbridge convert canvas_export.zip bank.xml                # Canvas quiz export -> Moodle XML
+quizbridge convert export.xml bank.zip --skip-unsupported    # leave out cloze, drag-and-drop, ...; names each one
+for f in *.xml; do quizbridge convert "$f" "${f%.xml}.zip" --skip-unsupported; done   # a whole folder (Linux, macOS)
+```
 
-`tools/check_moodle_live.py` imports the sample bank and 500 random questions into an installed Moodle and answers each one there. `tools/check_moodle.py` writes 3,000 random questions and compares them with what Moodle's own importer classes read. `tools/check_canvas.py` goes the other way: Canvas's own exporter code writes about 1,900 questions, and we compare what we read.
+A file of the same name is replaced. The exit code is 1 when a file could not be converted.
+
+### What does not come along
+
+JSON keeps everything that was read. `convert` and the web page name what is lost in your file:
+
+| | Moodle XML | GIFT, read by Moodle | Canvas | text2qti Markdown |
+|---|---|---|---|---|
+| pictures and other files | yes | no | `.zip` only | no |
+| points | yes | no, every question gets 1 | yes | whole and half points |
+| tags | yes | yes | no | no |
+| answer weights, partial credit, minus points | yes | yes | no | no |
+| feedback for one answer of a short or numerical question | yes | yes | no | no |
+| feedback for a right or a wrong answer | yes | true/false only | not for essays | not for essays |
+| choices are shuffled | yes | Moodle decides | no, a setting of the quiz | no |
+| a and A are different answers | yes | no | no | no |
+| `*` for any text in a short answer | yes | yes | no | no |
+| notes for graders | yes | no | no | no |
+| Moodle's categories, hints, units, essay templates | no | no | no | no |
+
+What GIFT and Markdown cannot say is written into a comment line (`@quizbridge`). Moodle and text2qti ignore it; quizbridge reads it again, so only pictures are lost between two quizbridge files.
+
+In single-choice and short-answer questions, an answer that is worth only part of the points does not count as correct; its weight is kept in `metadata.partial_credit`.
+
+Of a Canvas course export, several quizzes become one file with the title of each quiz as a tag. In Canvas, an imported quiz is unpublished and allows one attempt.
 
 ### From Python
 
 ```python
 from quizbridge import review_bank, validate_bank
-errors = validate_bank(bank_dict)   # [] when valid
-findings = review_bank(bank_dict)   # [{"rule": ..., "message": ..., "questions": [...]}]
+from quizbridge.files import dump, load
+
+with open("quiz.gift", "rb") as f:
+    bank = load("quiz.gift", f.read())      # the name chooses the format; ValueError says what is wrong
+errors = validate_bank(bank)                # [] when valid
+findings = review_bank(bank)                # [{"rule": ..., "message": ..., "questions": [...]}]
+with open("quiz.xml", "wb") as f:
+    f.write(dump(bank, ".xml"))
 ```
 
 ## Questions from an AI tool
@@ -104,7 +133,7 @@ $ quizbridge review examples/ai-draft.json
 half: choices b and c say the same, but only one is marked correct [same-answer-right-and-wrong]
 erosion: the correct choice is much longer than the others (89 against at most 11 characters) [longest-is-correct]
 ...
-moon: asks for the exception without emphasis; write the word in bold or capitals [unmarked-negative]
+moon: asks for what is NOT true, which is easy to miss; write that word in bold or capitals [unmarked-negative]
 ...
 price-elastic, half, erosion, compost, moon, ...: the correct answer is choice number 2 in 8 of 9 single-choice questions; turn on shuffling or reorder the choices [position-pattern]
 examples/ai-draft.json: 11 thing(s) to look at in 10 questions
@@ -112,11 +141,11 @@ examples/ai-draft.json: 11 thing(s) to look at in 10 questions
 
 It works on every format quizbridge reads. In the first line, 1/4 and 0.25 are the same number. Patterns over the whole bank (the longest choice, the position, true or false) are reported only when chance alone would produce them less than 1% of the time. The rules are fixed and run on your computer; no AI is involved, and **it cannot tell whether an answer is right**. [From a chatbot to Moodle or Canvas](https://github.com/tarisoy/quizbridge/blob/main/docs/ai-questions.md) has a prompt to paste and the steps.
 
-The rules are a small, deterministic part of the published item-writing guidelines; [SAQUET](https://arxiv.org/abs/2405.20529) is a research toolkit that covers more of them, with language models. Rules that depend on words know English and Turkish.
+Rules that depend on words ("all of the above", "not") know English and Turkish.
 
 ## Item analysis
 
-After a quiz, see which questions worked. Give the bank and a response table (CSV: student id, then one column per question id with the chosen option, typed answer, or 0..1 score):
+After a quiz, see which questions worked. Give the file with the questions and a table with the answers (CSV). Its first column is the student, then comes one column per question, with the id of the question as its name. A cell holds the id of the chosen choice (`b`, or `a;c` for several), `true` or `false`, the typed answer, or for matching and essay a score from 0 to 1; an empty cell means not answered.
 
 ```bash
 quizbridge analyze examples/sample-bank.json examples/sample-responses.csv
@@ -141,7 +170,7 @@ From Canvas Classic Quizzes, download the quiz's **Student Analysis** CSV and ru
 quizbridge analyze bank.json student_analysis.csv --from canvas
 ```
 
-Questions are matched to the bank by their text, answers to choices by their text; each student's last attempt is used, and essay/matching scores come from the points Canvas awarded. The layout was checked against Canvas's source code (escaped commas, skipped questions, anonymous quizzes); it has not been tried on a real export yet.
+Questions are matched to the bank by their text, answers to choices by their text; each student's last attempt is used, and essay/matching scores come from the points Canvas awarded.
 
 ### Results from Moodle
 
@@ -151,18 +180,17 @@ Open the quiz's **Results → Responses** report (with "Question text" shown, so
 quizbridge analyze bank.xml responses.csv --from moodle
 ```
 
-The report may be in any language (columns are recognised by their order, true/false by the "Right answer" column, decimal commas are read). The format was checked against Moodle's own source code: `Response N` columns, `-` for no answer, several choices joined with `; `, matching answers as `stem -> choice`. Matching is scored as the share of correct pairs; essays carry no score in this report and are left out (a note says so). A student's last attempt in the file is used.
+The report may be in any language (columns are recognised by their order, true/false by the "Right answer" column, decimal commas are read). Matching is scored as the share of correct pairs; essays carry no score in this report and are left out (a note says so). A student's last attempt in the file is used.
 
 ## Known limits
 
-- Nothing has been tried on a live Canvas site, or on real result exports of Canvas or Moodle.
-- Feedback that belongs to one answer of a short-answer or numerical question has no place in Canvas and Markdown files; `convert` says so.
-- `*` stands for any text in a Moodle short answer, but not in Canvas; it is copied as it is.
-- **Pictures in files that come from Canvas (`.zip`, `.imscc`, QTI) are not carried over**, to any format. The question arrives with a broken picture; `convert` and the web page say how many questions are affected.
-- Pictures and other files in Moodle XML are carried over to Moodle XML, Canvas packages (`.zip`) and JSON. GIFT, Markdown and a single `.qti.xml` have no place for them; `convert` says so. That Canvas finds the pictures was checked with its conversion tool and its source code, not on a live site.
-- Numerical questions with several accepted answers, cloze, calculated and drag-and-drop questions are not supported. `--skip-unsupported` leaves them out, and broken questions too, names each one, and converts the rest.
-- `review` has been tried on our own examples and on the example questions in Moodle's source code, not on a large real bank; how often its findings are useful is not measured.
-- Exports of Canvas New Quizzes may differ from what we read; they were not checked.
+- **Nothing has been tried in a real Canvas**, nor on real result files of Canvas or Moodle. These parts were checked against the source code of both systems.
+- **Pictures in files that come from Canvas are left out**, whatever the target. `convert` and the web page say in how many questions.
+- Cloze (a text with gaps), calculated, drag-and-drop, formula, drop-down and file upload questions are not supported, nor numerical questions with several accepted answers. `--skip-unsupported` leaves them out, names each one, and converts the rest.
+- Some settings of Moodle questions are not read and fall back to Moodle's defaults **without a note**: the penalty per try, the numbering of the choices, "shuffle" of matching questions, and for essays the attachments, the word limits and the kind of answer field.
+- Moodle course backups (`.mbz`) and exports of Canvas New Quizzes are not read or were not checked.
+- A quiz that comes from a Moodle file is called "Imported from Moodle XML" in Canvas; give it a name there.
+- `review` was run on 278 real files without a crash. How often its findings are useful was not measured.
 
 ## Contributing
 

@@ -49,9 +49,28 @@ PROBLEMS = {
 BROKEN_LATEX = re.compile("[\x08\x0c]|\t(?=imes|ext|heta|frac|an\\b|au\\b|o\\b|riangle|ilde)|\r(?=ho|ight|angle)|\n(?=eq\\b|abla|u\\b|otin)")
 
 
+KINDS = {"object": "a group in { }", "array": "a list in [ ]", "string": "a text in quotes", "number": "a number without quotes",
+         "boolean": "true or false without quotes"}
+
+
+def _errors(data):
+    """What breaks the schema. A question without a type breaks the rules of every type; that it has none is enough."""
+    for e in _validator().iter_errors(data):
+        if "allOf" not in e.absolute_schema_path or "type" in data["questions"][e.absolute_path[1]]:
+            yield e
+
+
 def _in_words(error):
     name = next((p for p in reversed(error.absolute_path) if isinstance(p, str)), "")
-    return PROBLEMS.get((name, error.validator)) or error.message[:200]
+    if (name, error.validator) in PROBLEMS:
+        return PROBLEMS[name, error.validator]
+    if error.validator == "type":
+        return f"{str(error.instance)[:80]!r} must be {KINDS[error.validator_value]}"
+    if error.validator == "pattern":
+        return f"{error.instance!r} is no id: only the letters A to Z, digits and _ . - can be used, no spaces"
+    if "propertyNames" in error.absolute_schema_path:
+        return f"{error.instance!r} does not belong here; a question of this type can have {', '.join(error.validator_value)}"
+    return error.message[:200].replace("is a required property", "is missing")
 
 
 def _which(data, path):
@@ -65,7 +84,7 @@ def _which(data, path):
 def question_problem(q):
     """What is wrong with one question, in words; None if nothing is."""
     bank = {"schema_version": "0.1", "title": "-", "questions": [q]}
-    for e in _validator().iter_errors(bank):
+    for e in _errors(bank):
         words = _in_words(e)
         return words if words in PROBLEMS.values() else f"{_path(list(e.absolute_path)[2:])}: {words}"
     return next((m.split(": ", 1)[1] for m in validate_bank(bank)), None)
@@ -79,7 +98,7 @@ def validate_bank(data):
         return ['the file is a list; the questions belong into {"schema_version": "0.1", "title": "...", "questions": [...]}']
     errors = [
         f"{_path(e.absolute_path)}: {_in_words(e)}{_which(data, e.absolute_path)}"
-        for e in sorted(_validator().iter_errors(data), key=lambda e: [f"{p:06}" if isinstance(p, int) else p for p in e.absolute_path])
+        for e in sorted(_errors(data), key=lambda e: [f"{p:06}" if isinstance(p, int) else p for p in e.absolute_path])
     ]
     if errors:
         return errors
@@ -87,7 +106,7 @@ def validate_bank(data):
     # Uniqueness rules that JSON Schema cannot express.
     questions = data["questions"]
     for qid in _duplicates(q["id"] for q in questions):
-        errors.append(f"questions: duplicate question id {qid!r}")
+        errors.append(f"questions: more than one question has the id {qid!r}")
     for i, q in enumerate(questions):
         texts = []
         map_texts(q, texts.append)

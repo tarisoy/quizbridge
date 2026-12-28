@@ -126,7 +126,7 @@ def _question(item, n):
     kind = _kind(item, fields)
     is_matching = fields.get("question_type") == "matching_question"
     if kind is None and not is_matching:
-        what = (fields.get("question_type") or fields.get("cc_profile") or "this kind of").removesuffix("_question").replace("_", " ")
+        what = (fields.get("question_type") or fields.get("cc_profile") or "other").removesuffix("_question").replace("_", " ").replace("calculated", "formula")
         raise CanvasQTIError(f"question {name!r}: {what} questions are not supported")
     q = {"id": qid, "type": kind or "matching"}
     if title and title != qid:
@@ -206,7 +206,7 @@ def _documents(data):
         try:
             return [ET.fromstring(data)], set()
         except ET.ParseError as e:
-            raise CanvasQTIError(f"invalid XML: {e}") from None
+            raise CanvasQTIError(f"this is neither a .zip package nor a readable XML file ({e})") from None
     roots, shuffled = {}, set()
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
@@ -239,7 +239,7 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
         data = data.encode("utf-8")
     roots, shuffled = _documents(data)
     if not roots or not all(r.tag.endswith("questestinterop") for r in roots):
-        raise CanvasQTIError("no quiz found in this file")
+        raise CanvasQTIError("no Canvas quiz found in this file; in Canvas: Settings > Export Course Content > Quiz")
 
     def problem(message):
         if skipped is None:

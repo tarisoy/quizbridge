@@ -110,7 +110,7 @@ def test_half_right_choice_is_not_in_the_key():
 def test_several_numerical_answers_are_rejected_not_dropped():
     xml = ('<quiz><question type="numerical"><name><text>x</text></name><questiontext><text>?</text></questiontext>'
            '<answer fraction="100"><text>1</text></answer><answer fraction="100"><text>2</text></answer></question></quiz>')
-    with pytest.raises(MoodleXMLError, match="exactly one"):
+    with pytest.raises(MoodleXMLError, match="several or partly correct"):
         read_moodle_xml(xml)
 
 
@@ -122,7 +122,7 @@ def test_skip_unsupported(tmp_path, capsys):
     assert "--skip-unsupported" in capsys.readouterr().err and not dst.exists()
     assert main(["convert", str(src), str(dst), "--skip-unsupported"]) == 0
     captured = capsys.readouterr()
-    assert "7 questions, 1 skipped" in captured.out and "unsupported Moodle question type 'cloze'" in captured.err
+    assert "7 questions, 1 skipped" in captured.out and "question 8 of the file, 'x': questions of the type 'cloze'" in captured.err
 
 
 def test_cli_convert_xml(tmp_path):
@@ -163,10 +163,10 @@ def test_kept_weights_never_override_an_edited_key():
 def test_convert_says_when_weights_are_lost(tmp_path, capsys):
     (tmp_path / "bank.xml").write_text(WEIGHTS)
     assert main(["convert", str(tmp_path / "bank.xml"), str(tmp_path / "bank.md")]) == 0
-    assert "3 question(s) with partial credit" in capsys.readouterr().err
+    assert "answer weights of 3 questions are left out" in capsys.readouterr().err
 
 
 def test_convert_says_when_images_are_left_behind(tmp_path, capsys):
     (tmp_path / "bank.xml").write_text(WEIGHTS.replace("Pick two", '&lt;img src="@@PLUGINFILE@@/map.png"&gt;'))
     assert main(["convert", str(tmp_path / "bank.xml"), str(tmp_path / "bank.gift")]) == 0
-    assert "1 question(s) show pictures or other files that are not in the source file" in capsys.readouterr().err
+    assert "in 1 question a picture or another file is missing" in capsys.readouterr().err

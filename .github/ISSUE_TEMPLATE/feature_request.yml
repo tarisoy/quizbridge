@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement
+description: Suggest an improvement. At present we collect ideas and repair faults; new formats and options have to wait.
 labels: [enhancement]
 body:
   - type: textarea

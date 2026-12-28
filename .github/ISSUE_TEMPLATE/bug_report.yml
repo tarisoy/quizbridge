@@ -6,16 +6,16 @@ body:
     id: what
     attributes:
       label: What happened?
-      description: Command you ran, what you expected, what you got (paste the error).
+      description: What you did (the command, or the steps on the web page), what you expected, and what you got. Paste the message.
     validations:
       required: true
   - type: textarea
     id: input
     attributes:
-      label: Minimal input
-      description: The smallest file that shows the problem. Remove personal data first.
+      label: A file that shows it
+      description: The smaller the better. Remove the names and answers of students first.
   - type: input
     id: version
     attributes:
-      label: Version and Python
-      placeholder: "e.g. main @ abc1234, Python 3.12"
+      label: Web page or version
+      placeholder: "web page, or for example 0.3.1 (pip show quizbridge)"

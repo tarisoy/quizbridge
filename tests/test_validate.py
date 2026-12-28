@@ -71,7 +71,7 @@ def test_type_specific_constraints(bank):
 
 def test_duplicate_ids_are_rejected(bank):
     errors = broken(bank, lambda b: question(b, "tf-sun").update(id="tf-water"))
-    assert errors == ["questions: duplicate question id 'tf-water'"]
+    assert errors == ["questions: more than one question has the id 'tf-water'"]
 
     errors = broken(bank, lambda b: question(b, "mc-primes")["choices"][1].update(id="a"))
     assert errors == ["questions[5].choices: duplicate choice id 'a'"]

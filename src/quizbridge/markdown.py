@@ -56,7 +56,7 @@ def write_markdown(bank):
 def _write_question(q, n):
     t = q["type"]
     if t == "matching":
-        raise MarkdownError(f"question {q['id']!r}: text2qti has no matching questions")
+        raise MarkdownError(f"question {q['id']!r}: text2qti has no matching questions; take these questions out, or choose another format")
     meta = {"id": q["id"], **{k: q[k] for k in LOSSY if k in q}}
     if "title" in q:
         meta["title"] = q["title"]
@@ -186,7 +186,7 @@ def read_markdown(text, title="Imported from Markdown"):
             q = {"pending": pending, "stem": [m.group(2)], "items": [], "fb": {}}
             pending, target = {}, (q["stem"], 0)
         elif q is None:
-            raise MarkdownError(f"line {lineno}: {s!r} is not a question; questions start with a number, as in 1. ...")
+            raise MarkdownError(f"line {lineno}: {s!r} is not a question; questions begin with a number and a point: 1. ...")
         elif kind == "feedback":
             key = {"...": "general", "+": "correct", "-": "incorrect"}[m.group(1)]
             last = q["items"][-1] if q["items"] else None
@@ -245,7 +245,7 @@ def _finish(raw, number):
 
     kinds = {k for k, _, _ in raw["items"]}
     if len(kinds) != 1:
-        raise MarkdownError(f"question {number}: expected one kind of answer, got {sorted(kinds) or 'none'}")
+        raise MarkdownError(f"question {number}: " + (f"its answers are of several kinds: {', '.join(sorted(kinds))}" if kinds else "it has no answers"))
     kind = kinds.pop()
     want_tf = meta.pop("type", None) == "true_false"
     ids = meta.pop("choice_ids", None)

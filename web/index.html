@@ -125,10 +125,11 @@ a) 54
 
 <script type="text/python" id="glue">
 import json
+import re
 from collections import Counter
 
 from quizbridge.files import dump, left_out, load, losses
-from quizbridge.gift import choice_id, slug
+from quizbridge.gift import choice_id
 from quizbridge.review import plain, review_bank
 from quizbridge.validate import validate_bank
 
@@ -185,7 +186,7 @@ def save(ext):
         data = dump(bank, ext)
     except ValueError as e:
         return json.dumps({"error": str(e)}), None
-    return json.dumps({"name": (slug(bank["title"]) or "quiz") + ext, "losses": dropped + losses(bank, ext)}), data
+    return json.dumps({"name": (re.sub(r'[\\/:*?"<>|\s]+', "-", bank["title"]).strip("-.") or "quiz") + ext, "losses": dropped + losses(bank, ext)}), data
 </script>
 
 <script type="module">
@@ -271,7 +272,7 @@ $("drop").ondragover = (e) => { e.preventDefault(); $("drop").classList.add("ove
 $("drop").ondragleave = () => $("drop").classList.remove("over");
 $("drop").ondrop = (e) => { e.preventDefault(); $("drop").classList.remove("over"); openFile(e.dataTransfer.files[0]); };
 $("paste").onclick = () => { $("pasted").hidden = false; $("text").focus(); };
-$("pasted").onsubmit = (e) => { e.preventDefault(); if ($("text").value.trim()) open("pasted.txt", new TextEncoder().encode($("text").value)); };
+$("pasted").onsubmit = (e) => { e.preventDefault(); if ($("text").value.trim()) open("pasted questions.txt", new TextEncoder().encode($("text").value)); };
 $("example").onclick = async () => open("ai-draft.json", new Uint8Array(await (await fetch("ai-draft.json")).arrayBuffer()));
 
 $("target").onsubmit = async (e) => {

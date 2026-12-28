@@ -2,6 +2,7 @@
 import json
 import math
 import re
+from pathlib import Path
 
 from quizbridge.attachments import map_texts, missing
 from quizbridge.canvas_qti import write_canvas_package, write_canvas_qti
@@ -101,13 +102,16 @@ def load(name, data, skipped=None):
         raise ValueError(f"cannot read {ext}; copy the questions out of it as text, with a star before each right answer: *b) ...")
     if ext not in READS and ext != ".qti.xml":
         raise ValueError(f"cannot read {ext or 'files without an extension'}; use one of {', '.join(READS)}")
+    title = Path(name).stem  # for files that have none; those from Moodle never do
     if ext in (".zip", ".imscc"):
-        return _set_aside(read_canvas_qti(data, skipped=skipped), skipped)
+        return _set_aside(read_canvas_qti(data, title, skipped), skipped)
     text = decode(data)
     if ext in (".json", ".txt"):
         text = _reply(text)
     read = _reader(ext, text)
-    return _set_aside(read(text, skipped=skipped), skipped) if read in SKIPPING else read(text)
+    if read is _json:
+        return _json(text)
+    return _set_aside(read(text, title, skipped), skipped) if read in SKIPPING else read(text, title)
 
 
 def left_out(name, data):

@@ -152,3 +152,9 @@ def test_a_chatbots_mistakes_are_named_and_nothing_is_lost():
                            (question.replace('"', "“"), "straight quotes"), (question.replace('"', "'"), "straight quotes"), (question.replace("\\\\", "\\"), "twice")):
         with pytest.raises(ValueError, match=message):
             load("chat.txt", reply.encode())
+
+
+def test_a_quiz_without_a_title_is_called_like_its_file():
+    assert load("Sınav 1.gift", b"Is it? {T}")["title"] == "Sınav 1"
+    assert load("folder/QUIZ.XML", b'<quiz><question type="essay"><questiontext><text>Why?</text></questiontext></question></quiz>')["title"] == "QUIZ"
+    assert load("x.md", b"Quiz title: Own\n\n1. Q\n*a) b\nc) d\n")["title"] == "Own"

@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- "Nothing is uploaded", kept by the browser itself: it refuses every address that is not in this list. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net/pyodide/; connect-src 'self' https://cdn.jsdelivr.net/pyodide/; style-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/@fontsource/; font-src https://cdn.jsdelivr.net/npm/@fontsource/; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>quizbridge: move quiz questions between Moodle, Canvas and text</title>
 <meta name="description" content="Convert quiz questions between Moodle, Canvas, GIFT, Markdown and AI-written JSON, and see what gives an answer away. Runs in your browser; the file stays on your computer.">
@@ -192,7 +194,7 @@ def open_file(name, data):
 def save(ext):
     try:
         data = dump(bank, ext)
-    except ValueError as e:
+    except Exception as e:  # whatever it is, the button must answer
         return json.dumps({"error": str(e)}), None
     return json.dumps({"name": (re.sub(r'[\\/:*?"<>|\s]+', "-", bank["title"]).strip("-.") or "quiz") + ext, "losses": dropped + losses(bank, ext)}), data
 </script>

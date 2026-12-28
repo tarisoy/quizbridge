@@ -253,12 +253,14 @@ def _finish(raw, number):
     if kind in ("choice", "multi"):
         choices = []
         for i, (_, _, item) in enumerate(raw["items"]):
-            c = {"id": ids[i] if ids else choice_id(i), "text": item["text"][0], "correct": item["correct"]}
+            c = {"id": ids[i] if ids and i < len(ids) else choice_id(i), "text": item["text"][0], "correct": item["correct"]}
             if "feedback" in item:
                 c["feedback"] = item["feedback"][0]
             choices.append(c)
         if want_tf:
             q["type"] = "true_false"
+            if not any(c["correct"] for c in choices):
+                raise MarkdownError(f"question {number}: no correct answer is marked")
             q["answer"] = next(c["text"] for c in choices if c["correct"]).lower() == "true"
         else:
             q["type"] = "single_choice" if kind == "choice" else "multiple_choice"

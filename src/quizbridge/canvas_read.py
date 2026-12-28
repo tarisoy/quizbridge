@@ -21,7 +21,8 @@ from quizbridge.markup import escape, from_html, plain
 KINDS = {v: k for k, v in TYPES.items()}
 PICK = "{*}selection_ordering/{*}selection"  # of a question group
 GENERAL = {"general_fb": "general", "correct_fb": "correct", "general_incorrect_fb": "incorrect"}
-MAX_UNPACKED = 300 << 20
+MAX_UNPACKED = 100 << 20
+UNREADABLE = (ET.ParseError, LookupError, ValueError)  # the last two: an encoding that the XML reader does not know
 PROFILES = {"cc.multiple_choice.v0p1": "single_choice", "cc.multiple_response.v0p1": "multiple_choice",
             "cc.true_false.v0p1": "true_false", "cc.fib.v0p1": "short_answer", "cc.essay.v0p1": "essay"}
 
@@ -100,7 +101,7 @@ def _numeric(conditions, name):
 
     def value(tag):
         el = conditions[0].find(f".//{{*}}{tag}")
-        return None if el is None else Decimal((el.text or "").strip())
+        return None if el is None else _decimal((el.text or "").strip())
     try:
         exact = value("varequal")
         low = value("vargte") if value("vargte") is not None else value("vargt")
@@ -115,6 +116,13 @@ def _numeric(conditions, name):
     if None not in (low, high) and high > low:
         q["tolerance"] = _number(max(high - exact, exact - low))
     return q
+
+
+def _decimal(text):
+    d = Decimal(text)
+    if not d.is_finite() or d.adjusted() > 300:  # 1E+999999999 is one word in the file, and a billion digits as a number
+        raise InvalidOperation
+    return d
 
 
 def _number(d):
@@ -141,7 +149,7 @@ def _question(item, n):
     if not stem:
         raise CanvasQTIError(f"question {name!r}: no question text")
     try:
-        points = Decimal(item.get("points") or fields.get("points_possible") or 1)
+        points = _decimal(item.get("points") or fields.get("points_possible") or 1)
     except InvalidOperation:
         points = Decimal(1)
     if points >= 0 and points != 1:
@@ -209,22 +217,29 @@ def _matching(item, name):
 # ---------------------------------------------------------------- files
 
 def _documents(data):
-    """The QTI documents in an XML file or in a .zip / .imscc package, and the ids of the quizzes that shuffle their choices."""
+    """The QTI documents in an XML file or in a .zip / .imscc package, the ids of the quizzes that shuffle their choices,
+    and the names of the damaged ones."""
     if not zipfile.is_zipfile(io.BytesIO(data)):
+        if data.startswith(b"PK"):
+            raise CanvasQTIError("the .zip file is damaged or incomplete; download or export it again")
         try:
-            return [ET.fromstring(data)], set()
-        except ET.ParseError as e:
+            return [ET.fromstring(data)], set(), []
+        except UNREADABLE as e:
             raise CanvasQTIError(f"this is neither a .zip package nor a readable XML file ({e})") from None
-    roots, shuffled = {}, set()
+    roots, shuffled, broken = {}, set(), []
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             texts = [i for i in zf.infolist() if i.filename.lower().endswith((".xml", ".qti"))]
             if sum(i.file_size for i in texts) > MAX_UNPACKED:
                 raise CanvasQTIError(f"the package unpacks to more than {MAX_UNPACKED >> 20} MB of XML")
             for info in texts:
+                with zf.open(info) as f:  # zf.read() would unpack everything, however small the size that the package states
+                    xml = f.read(info.file_size)
                 try:
-                    root = ET.fromstring(zf.read(info))
-                except ET.ParseError:
+                    root = ET.fromstring(xml)
+                except UNREADABLE:
+                    if b"<questestinterop" in xml[:3000]:
+                        broken.append(info.filename)
                     continue
                 if root.tag.endswith("questestinterop"):
                     roots[info.filename] = root
@@ -234,15 +249,14 @@ def _documents(data):
         raise CanvasQTIError(f"the .zip file cannot be opened: {e}") from None
     # a course export holds each quiz twice: a reduced version for other systems, and the full one
     full = {m[1] for name in roots if (m := re.fullmatch(r"non_cc_assessments/(.+)\.xml\.qti", name))}
-    return [root for name, root in roots.items() if name.split("/")[0] not in full], shuffled
+    return [root for name, root in roots.items() if name.split("/")[0] not in full], shuffled, broken
 
 
 def unread(data):
     """What quizzes have and a bank has no place for: (groups that show only some of their questions, comments on single pairs)."""
-    roots, _ = _documents(data)
-    quizzes = [r for r in roots if r.find("{*}assessment") is not None]
-    groups = sum(int(s.findtext(PICK + "/{*}selection_number") or 0) < len(s.findall("{*}item"))
-                 for r in quizzes for s in r.iterfind(".//{*}section") if s.find(PICK) is not None)
+    quizzes = [r for r in _documents(data)[0] if r.find("{*}assessment") is not None]
+    groups = sum(int(n) < len(s.findall("{*}item")) for r in quizzes for s in r.iterfind(".//{*}section")
+                 if re.fullmatch(r"\d{1,9}", n := s.findtext(PICK + "/{*}selection_number") or ""))
     pairs = sum(f.get("ident") not in GENERAL for r in quizzes for i in r.iterfind(".//{*}item")
                 if _fields(i).get("question_type") == "matching_question" for f in i.iterfind("{*}itemfeedback"))
     return groups, pairs
@@ -256,7 +270,9 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
     """
     if isinstance(data, str):
         data = data.encode("utf-8")
-    roots, shuffled = _documents(data)
+    roots, shuffled, broken = _documents(data)
+    if broken and not roots:
+        raise CanvasQTIError(f"the quiz in {broken[0]} is damaged; export it again")
     if not roots or not all(r.tag.endswith("questestinterop") for r in roots):
         raise CanvasQTIError("no Canvas quiz found in this file; in Canvas: Settings > Export Course Content > Quiz")
 
@@ -265,6 +281,8 @@ def read_canvas_qti(data, title="Imported from Canvas", skipped=None):
             raise CanvasQTIError(message)
         skipped.append(message)
 
+    for name in broken:
+        problem(f"the quiz in {name} is damaged")
     # Canvas also keeps every question of a quiz in a question bank, and a course export contains all banks
     roots.sort(key=lambda root: root.find("{*}assessment") is None)
     banks = {bank.get("ident") for root in roots for bank in root.iterfind("{*}objectbank")}

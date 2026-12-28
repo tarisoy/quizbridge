@@ -20,7 +20,7 @@ FORMAT = re.compile(r"^\[(html|moodle|plain|markdown)\]")
 FORMATS = {"html": "html", "moodle": "moodle_auto_format", "plain": "plain_text", "markdown": "markdown"}
 ID_LIMIT = 100  # the size of Moodle's database column for id numbers; a longer one stops the whole import
 WEIGHT = re.compile(r"%(-?\d{1,3}(?:\.\d*)?)%")
-NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
+NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
 
 
 class GiftError(ValueError):
@@ -352,9 +352,8 @@ def _question(body, meta, number):
     feedback.update(meta.pop("feedback", {}))
     choice_ids = meta.pop("choice_ids", None)
     _parse_answers(q, block.strip(), feedback, kind)
-    if choice_ids:
-        for c, cid in zip(q["choices"], choice_ids):
-            c["id"] = cid
+    for c, cid in zip(q.get("choices", []), choice_ids or []):  # somebody may have edited the question since
+        c["id"] = cid
     if feedback:
         q["feedback"] = {k: feedback[k] for k in ("correct", "incorrect", "general") if k in feedback}
     q.update(meta)

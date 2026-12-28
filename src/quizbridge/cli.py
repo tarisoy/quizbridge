@@ -150,13 +150,18 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):  # Windows gives a redirected output an encoding without ✓ and many letters
         if not stream.isatty():
             stream.reconfigure(encoding="utf-8")
-    if args.command == "validate":
-        return _validate(args.files)
-    if args.command == "review":
-        return _review(args)
-    if args.command == "analyze":
-        return _analyze(args)
-    return _convert(args.src, args.dst, args.skip_unsupported)
+    try:
+        if args.command == "validate":
+            return _validate(args.files)
+        if args.command == "review":
+            return _review(args)
+        if args.command == "analyze":
+            return _analyze(args)
+        return _convert(args.src, args.dst, args.skip_unsupported)
+    except (ArithmeticError, AttributeError, LookupError, RecursionError, TypeError, ValueError) as e:
+        print(f"quizbridge: the file is damaged, or something in it was changed that quizbridge needs ({type(e).__name__}: {e}). "
+              "If you did not change it, please report it: https://github.com/tarisoy/quizbridge/issues", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

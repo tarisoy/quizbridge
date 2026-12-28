@@ -16,7 +16,7 @@ from quizbridge.validate import question_problem, validate_bank
 
 READS = [".json", ".gift", ".txt", ".xml", ".md", ".zip", ".imscc", ".qti"]
 WRITERS = {
-    ".json": lambda b: json.dumps(b, ensure_ascii=False, indent=2) + "\n", ".gift": write_gift,
+    ".json": lambda b: json.dumps(b, ensure_ascii=False, indent=2, allow_nan=False) + "\n", ".gift": write_gift,
     ".xml": write_moodle_xml, ".md": write_markdown, ".qti.xml": write_canvas_qti, ".zip": write_canvas_package}
 SKIPPING = (read_gift, read_moodle_xml, read_canvas_qti)  # readers that can leave out single questions
 
@@ -93,7 +93,7 @@ def _reader(ext, text):
         return _json
     if ext in (".xml", ".qti.xml", ".qti") or (ext == ".txt" and start.startswith("<?xml")):
         return read_canvas_qti if "<questestinterop" in start else read_moodle_xml
-    if ext == ".md" or (ext == ".txt" and re.search(r"^\s*(\*?[a-zA-Z]\)|\[[ *]\])\s", text, re.M)):
+    if ext == ".md" or (ext == ".txt" and re.search(r"^[^\S\n]*(\*?[a-zA-Z]\)|\[[ *]\])\s", text, re.M)):
         return read_markdown
     return read_gift
 
@@ -131,7 +131,7 @@ def left_out(name, data):
         groups, pairs = unread(data)
         found = {"comments on single pairs of matching questions": pairs}
     elif ext in (".gift", ".txt"):
-        found = {"categories": len(re.findall(r"^\s*\$CATEGORY:", text, re.M))}
+        found = {"categories": len(re.findall(r"^[^\S\n]*\$CATEGORY:", text, re.M))}
     elif "<quiz" in text[:2000]:
         has_text = r"[^>]*>\s*<text>\s*(?!</text>|<!\[CDATA\[\s*\]\]>)\S"
         found = {"categories": text.count('type="category"'), "hints": len(re.findall("<hint" + has_text, text)),
@@ -201,4 +201,4 @@ def _judged_essay(q):
 def _dollars(q):
     texts = []  # one per line, so that a $ in one choice and a $ in the next are not a formula
     map_texts(q, texts.append)
-    return re.search(r"(?<!\$)\$(?=[^\s$/])[^$\n]*[\\^_][^$\n]*(?<!\s)\$(?![\d$])", "\n".join(texts))
+    return re.search(r"(?<!\$)\$(?=[^\s$/])[^$\n\\^_]*[\\^_][^$\n]*(?<!\s)\$(?![\d$])", "\n".join(texts))

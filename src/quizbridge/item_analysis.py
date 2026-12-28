@@ -33,7 +33,7 @@ def number_readings(text):
         forms.append(s.replace(".", "").replace(",", ".") if s.find(".") < s.find(",") else s.replace(",", ""))
     if re.fullmatch(r"[-+]?\d{1,3}(,\d{3})+(\.\d+)?", s):
         forms.append(s.replace(",", ""))
-    number = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?")
+    number = re.compile(r"[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?")
     return [float(f) for f in dict.fromkeys(forms) if number.fullmatch(f)]
 
 
@@ -146,10 +146,9 @@ class TestStats:
 
 
 def read_responses(path):
-    rows = read_table(path)
+    rows = [r for r in read_table(path) if any(c.strip() for c in r)]  # spreadsheets leave rows of empty cells at the end
     if len(rows) < 2:
         raise ItemAnalysisError("responses file needs a header row and at least one student")
-    rows = [r for r in rows if any(c.strip() for c in r)]  # spreadsheets leave rows of empty cells at the end
     width = max((i for i, h in enumerate(rows[0], 1) if h.strip() or any(c.strip() for r in rows[1:] for c in r[i - 1:i])), default=0)
     header, body = rows[0][:width], [r[:width] for r in rows[1:]]
     if len(header) < 2:
@@ -165,6 +164,8 @@ def analyse(bank, columns, rows):
         raise ItemAnalysisError(f"response columns not in the bank: {', '.join(unknown)}")
     if len(set(columns)) < len(columns):
         raise ItemAnalysisError("a question appears in more than one response column")
+    if not columns:
+        raise ItemAnalysisError("the table has no question that can be analysed")
     if len(rows) < 2:
         raise ItemAnalysisError("need responses from at least 2 students")
 

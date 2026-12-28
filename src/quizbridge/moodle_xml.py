@@ -28,7 +28,8 @@ class MoodleXMLError(ValueError):
 
 def _comment(data):
     # "--" is not allowed inside XML comments; \u002d decodes back to "-" in JSON.
-    return ET.Comment(" " + META + json.dumps(data, ensure_ascii=False).replace("--", "-\\u002d") + " ")
+    # xml_safe comes first: a character that it takes out afterwards could leave a "-->" behind.
+    return ET.Comment(" " + META + xml_safe(json.dumps(data, ensure_ascii=False)).replace("--", "-\\u002d") + " ")
 
 
 def _num(x):
@@ -58,10 +59,11 @@ def write_moodle_xml(bank):
     # escaped characters. ElementTree cannot write CDATA, so put markers in and swap them afterwards.
     sections = []
     for el in quiz.iter("text"):
-        if el.text and re.search("[<>&]", el.text):
+        el.text = xml_safe(el.text or "")  # before the next line, or what it takes out could leave a "]]>" behind
+        if re.search("[<>&]", el.text):
             sections.append("<![CDATA[" + el.text.replace("]]>", "]]]]><![CDATA[>") + "]]>")
-            el.text = f"\ue000{len(sections) - 1}\ue001"
-    xml = re.sub("\ue000(\\d+)\ue001", lambda m: sections[int(m.group(1))], ET.tostring(quiz, encoding="unicode"))
+            el.text = f"\x00{len(sections) - 1}\x01"  # no text holds these characters now
+    xml = re.sub("\x00(\\d+)\x01", lambda m: sections[int(m.group(1))], ET.tostring(quiz, encoding="unicode"))
     return f'<?xml version="1.0" encoding="UTF-8"?>\n{xml_safe(xml)}\n'
 
 
@@ -286,7 +288,7 @@ def _read_question(el, n):
         q["choices"] = []
         for i, a in enumerate(answers):
             fraction = float(a.get("fraction", "0"))
-            c = {"id": ids[i] if ids else choice_id(i), "text": _shown(a, ".", kind),
+            c = {"id": ids[i] if ids and i < len(ids) else choice_id(i), "text": _shown(a, ".", kind),
                  "correct": fraction >= 100 if single else fraction > 0}
             f = _shown(a, "feedback", kind)
             if f:

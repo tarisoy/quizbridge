@@ -43,9 +43,9 @@ def stored(q, n):
         out["answers"] = [{"id": next(ids), "numerical_answer_type": "exact_answer", "exact": q["answer"],
                            "margin": q.get("tolerance", 0), "weight": 100}]
     elif t == "matching":
-        texts = list(dict.fromkeys([plain(p["match"]) for p in q["pairs"]] + [plain(d) for d in q.get("distractors", [])]))
+        texts = list(dict.fromkeys([p["match"] for p in q["pairs"]] + q.get("distractors", [])))  # plain texts, in a drop-down
         out["matches"] = [{"match_id": 9000 + i, "text": text} for i, text in enumerate(texts)]
-        out["answers"] = [{"id": next(ids), "html": render(p["prompt"]), "match_id": 9000 + texts.index(plain(p["match"]))}
+        out["answers"] = [{"id": next(ids), "html": render(p["prompt"]), "match_id": 9000 + texts.index(p["match"])}
                           for p in q["pairs"]]
     return out
 
@@ -63,8 +63,8 @@ def seen(q):
     if "answers" in q:
         out["answers"] = q["answers"]
     if "pairs" in q:
-        out["pairs"] = [(text(p["prompt"]), text(p["match"])) for p in q["pairs"]]
-        out["distractors"] = [text(d) for d in q.get("distractors", [])]
+        out["pairs"] = [(text(p["prompt"]), " ".join(p["match"].split())) for p in q["pairs"]]
+        out["distractors"] = [" ".join(d.split()) for d in q.get("distractors", [])]
     return out
 
 

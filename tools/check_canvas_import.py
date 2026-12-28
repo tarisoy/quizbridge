@@ -43,7 +43,7 @@ def meant(q):
     def text(s):
         return "".join(plain(s).split())
     fb, out = q.get("feedback", {}), {"type": TYPES[q["type"]], "stem": text(q["stem"]), "points": float(q.get("points", 1))}
-    out["feedback"] = {k: text(fb[k]) for k in ("correct", "incorrect", "general") if k in fb and (k == "general" or q["type"] != "essay")}
+    out["feedback"] = {k: text(fb[k]) for k in ("correct", "incorrect", "general") if text(fb.get(k, "")) and (k == "general" or q["type"] != "essay")}
     notes = answer_notes(q)[0]
     if "choices" in q:
         out["answers"] = [(text(c["text"]), c["correct"], text(c.get("feedback", ""))) for c in q["choices"]]
@@ -61,9 +61,8 @@ def meant(q):
 
 def imported(c):
     """The same from what Canvas made of it."""
-    def text(record, name):
-        page = record.get(f"{name}_html")
-        return "".join((_words(page) if page else record.get(name) or "").split())
+    def text(record, name):  # without tags it is still HTML: "a &amp; b"
+        return "".join(_words(record.get(f"{name}_html") or record.get(name) or "").split())
     out = {"type": c["question_type"], "stem": "".join(_words(c["question_text"]).split()), "points": float(c["points_possible"])}
     names = {"correct": "correct_comments", "incorrect": "incorrect_comments", "general": "neutral_comments"}
     out["feedback"] = {k: text(c, name) for k, name in names.items() if text(c, name)}

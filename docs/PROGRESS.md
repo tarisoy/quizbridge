@@ -2,6 +2,11 @@
 
 Working notes so any session can pick up where the last one stopped. Newest first.
 
+## 2026-12-26 GIFT short-answer feedback
+
+- The GIFT writer renders short-answer feedback containing arrows as HTML. This keeps code spans and blocks readable without the quizbridge comments. It rejects ambiguous arrows left in raw HTML or in literal answers, including wrong answers.
+- Checked the [Moodle 5.1 importer](https://github.com/moodle/moodle/blob/MOODLE_501_STABLE/public/question/format/gift/format.php#L281-L284) and tested the round trip in quizbridge. Live Moodle import remains untested for this case.
+
 ## 2026-12-23 — four users (branch `four-users`)
 
 Done:

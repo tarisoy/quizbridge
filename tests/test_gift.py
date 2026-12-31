@@ -6,6 +6,7 @@ import pytest
 from quizbridge import validate_bank
 from quizbridge.cli import main
 from quizbridge.gift import GiftError, read_gift, write_gift
+from quizbridge.markup import render
 
 ROOT = Path(__file__).parent.parent
 SAMPLE = json.loads((ROOT / "examples" / "sample-bank.json").read_text("utf-8"))
@@ -97,6 +98,47 @@ def test_ids_tags_and_extra_matches_are_written_the_way_moodle_reads_them():
     assert "// [id:m1] [tag:geo]" in gift and "= -> Lagos" in gift
     assert read_gift(gift) == bank
     bank["questions"] = [{"id": "s", "type": "short_answer", "stem": "?", "answers": ["x -> y"]}]
+    with pytest.raises(GiftError, match="matching"):
+        write_gift(bank)
+
+
+def test_short_answer_feedback_arrows_do_not_turn_the_question_into_matching():
+    bank = {"schema_version": "0.1", "title": "t", "questions": [{
+        "id": "route", "type": "short_answer", "stem": "Where does the route end?", "answers": ["B"],
+        "metadata": {"answer_feedback": {"B": "A -> B ends at B."},
+                     "wrong_answers": [{"answer": "A", "feedback": "Follow A -> B."}]}}]}
+    assert validate_bank(bank) == []
+    gift = write_gift(bank)
+    assert read_gift(gift) == bank
+    body = next(line for line in gift.splitlines() if line.startswith("::"))
+    assert "->" not in body
+    assert one(body)["metadata"] == bank["questions"][0]["metadata"]
+
+
+@pytest.mark.parametrize("feedback", ["Use `A -> B` in code.", "```\nA -> B\n```", "**A -> B**"])
+def test_short_answer_arrows_render_without_quizbridge_comments(feedback):
+    bank = {"schema_version": "0.1", "title": "t", "questions": [{
+        "id": "route", "type": "short_answer", "stem": "Destination?", "answers": ["B"],
+        "metadata": {"answer_feedback": {"B": feedback}}}]}
+    gift = write_gift(bank)
+    assert read_gift(gift) == bank
+    body = next(line for line in gift.splitlines() if line.startswith("::"))
+    assert "->" not in body
+    assert render(one(body)["metadata"]["answer_feedback"]["B"]) == render(feedback)
+
+
+def test_short_answer_wrong_answer_with_arrow_is_ambiguous():
+    bank = {"schema_version": "0.1", "title": "t", "questions": [{
+        "id": "route", "type": "short_answer", "stem": "Where does the route end?", "answers": ["B"],
+        "metadata": {"wrong_answers": [{"answer": "A -> B", "feedback": "Name only the destination."}]}}]}
+    with pytest.raises(GiftError, match="matching"):
+        write_gift(bank)
+
+
+def test_short_answer_feedback_with_ambiguous_raw_html_is_rejected():
+    bank = {"schema_version": "0.1", "title": "t", "questions": [{
+        "id": "route", "type": "short_answer", "stem": "Destination?", "answers": ["B"],
+        "metadata": {"answer_feedback": {"B": "A -> B <!-- hint -->"}}}]}
     with pytest.raises(GiftError, match="matching"):
         write_gift(bank)
 
